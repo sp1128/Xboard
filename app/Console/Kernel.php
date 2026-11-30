@@ -38,6 +38,8 @@ class Kernel extends ConsoleKernel
         // reset
         $schedule->command('reset:traffic')->everyMinute()->onOneServer()->withoutOverlapping(10);
         $schedule->command('reset:log')->daily()->onOneServer();
+        // invite rewards: mark overdue unused rewards as expired
+        $schedule->command('invite-reward:expire')->daily()->onOneServer();
         // send
         $schedule->command('send:remindMail', ['--force'])->hourly()->onOneServer();
         // horizon metrics

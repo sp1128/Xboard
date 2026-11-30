@@ -186,6 +186,24 @@ class OrderService
         HookManager::call('order.open.after', $order);
 
         $this->sendFirstOrderWelcomeEmail($order);
+        $this->grantInviteReward($order);
+    }
+
+    /**
+     * 邀请奖励：被邀请人首单完成时给邀请人发重置卡/加油包。
+     * fail-safe：发放失败只记日志，绝不抛异常、绝不阻断订单完成。
+     */
+    private function grantInviteReward(Order $order): void
+    {
+        try {
+            app(InviteRewardService::class)->grantForOrder($order);
+        } catch (\Throwable $e) {
+            Log::error('邀请奖励发放失败', [
+                'order_id' => $order->id,
+                'user_id' => $order->user_id,
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 
     /**

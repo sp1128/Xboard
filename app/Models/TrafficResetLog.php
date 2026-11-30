@@ -66,6 +66,7 @@ class TrafficResetLog extends Model
     public const SOURCE_USER_ACCESS = 'user_access';
     public const SOURCE_ORDER = 'order';
     public const SOURCE_GIFT_CARD = 'gift_card';
+    public const SOURCE_INVITE_REWARD = 'invite_reward';
 
     /**
      * 获取重置类型的多语言名称

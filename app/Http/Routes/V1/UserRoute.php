@@ -5,6 +5,7 @@ use App\Http\Controllers\V1\User\CommController;
 use App\Http\Controllers\V1\User\CouponController;
 use App\Http\Controllers\V1\User\GiftCardController;
 use App\Http\Controllers\V1\User\InviteController;
+use App\Http\Controllers\V1\User\InviteRewardController;
 use App\Http\Controllers\V1\User\KnowledgeController;
 use App\Http\Controllers\V1\User\NoticeController;
 use App\Http\Controllers\V1\User\OrderController;
@@ -50,6 +51,10 @@ class UserRoute
             $router->get('/invite/save', [InviteController::class, 'save']);
             $router->get('/invite/fetch', [InviteController::class, 'fetch']);
             $router->get('/invite/details', [InviteController::class, 'details']);
+            // Invite rewards: reset cards & traffic top-up packs
+            $router->get('/invite/rewards', [InviteRewardController::class, 'fetch']);
+            $router->post('/invite/rewards/use-reset', [InviteRewardController::class, 'useReset']);
+            $router->post('/invite/rewards/use-topup', [InviteRewardController::class, 'useTopup']);
             // Notice
             $router->get('/notice/fetch', [NoticeController::class, 'fetch']);
             // Ticket
