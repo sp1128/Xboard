@@ -3,25 +3,25 @@
  *
  * 背景：用户端是编译产物 umi.js，仓库里没有 Vue 源码，无法直接改页面；
  * 因此用主题 asset 的方式注入：dashboard.blade.php 加载本文件，
- * 脚本在 #/invite 页顶部插入“我的奖励”区，调后端新接口渲染与使用。
+ * 脚本在 #/invite 页插入“我的奖励”区，调后端新接口渲染与使用。
  *
  * 约束：全程防御式编写——接口失败、token 缺失、DOM 结构不符时静默退出，
  * 绝不抛异常到页面，绝不影响原有 SPA。
+ *
+ * 踩坑记录：
+ * - 2026-12-01 token 键：SPA 的 storage helper 会把 key 转大写，token 实际在
+ *   localStorage['VUE_NAIVE_ACCESS_TOKEN']，读小写 key 永远取不到，奖励区不显示。
+ * - 2026-12-01 挂载点：挂 #app 下会整块浮在整个应用上方（盖住侧边栏区域），
+ *   且在深色主题下白底卡片极扎眼。改为挂到内容区「我的邀请与佣金」标题之前，
+ *   并跟随深色/浅色主题换色。
  */
 (function () {
   'use strict';
 
   var API_BASE = '/api/v1/user/invite/rewards';
   var SECTION_ID = 'invite-rewards-section';
-  // 注意（2026-12-01 实测踩坑）：用户端 SPA 的 storage helper 会把 key 转大写，
-  // token 实际存在 localStorage['VUE_NAIVE_ACCESS_TOKEN']，不是 'Vue_Naive_access_token'。
-  // 之前读错 key 导致 getToken() 恒为 null、load() 静默退出，奖励区一直不显示。
-  // 两个 key 都试，localStorage 优先、sessionStorage 兜底。
   var TOKEN_KEYS = ['VUE_NAIVE_ACCESS_TOKEN', 'Vue_Naive_access_token'];
-  // 挂载点：直接挂 #app 下（Vue 根节点的兄弟节点），不进 Vue 的虚拟 DOM，
-  // 既不会被 Vue 重渲染清掉，也不会挤进 n-layout 的 flex 布局。等 #app 有子节点
-  // （即 Vue 已挂载）后再插入，避免在 Vue 挂载前被 innerHTML 替换掉。
-  var MOUNT_SELECTORS = ['#app'];
+  var HEADING_TEXT = '我的邀请与佣金';
 
   function extractToken(raw) {
     if (!raw) return null;
@@ -31,7 +31,6 @@
       if (parsed && typeof parsed === 'object' && parsed.value) val = parsed.value;
     } catch (e) { /* 非 JSON，直接当 token 用 */ }
     if (!val || typeof val !== 'string') return null;
-    // 登录接口返回的 token 本身不带 Bearer 前缀（拦截器会补）；已带时不再重复补
     if (val.indexOf('Bearer ') !== 0) val = 'Bearer ' + val;
     return val;
   }
@@ -80,15 +79,52 @@
     });
   }
 
+  // 深色主题判定：html/body 带 dark 类，或 body 背景本身是深色（亮度法兜底）。
+  function isDark() {
+    try {
+      var de = document.documentElement, b = document.body;
+      if ((de && de.classList && de.classList.contains('dark')) ||
+          (b && b.classList && b.classList.contains('dark'))) return true;
+      var bg = b ? window.getComputedStyle(b).backgroundColor : '';
+      var m = bg && bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+      if (m) {
+        var lum = 0.299 * (+m[1]) + 0.587 * (+m[2]) + 0.114 * (+m[3]);
+        return lum < 128;
+      }
+    } catch (e) { /* 默认浅色 */ }
+    return false;
+  }
+
+  function applyTheme(el) {
+    if (!el) return;
+    el.classList.toggle('ir-dark', isDark());
+  }
+
+  // 挂载点：优先插到内容区「我的邀请与佣金」标题之前（跟内容一起滚动，位置自然）；
+  // 找不到标题时退回 #app（整页顶部兜底）。
+  function findMount() {
+    try {
+      var els = document.querySelectorAll('h1,h2,h3,h4,div,span');
+      var best = null;
+      for (var i = 0; i < els.length; i++) {
+        var t = els[i].textContent ? els[i].textContent.trim() : '';
+        if (t === HEADING_TEXT) { best = els[i]; break; }
+      }
+      if (best && best.parentNode) return { parent: best.parentNode, before: best };
+    } catch (e) { /* 退回兜底 */ }
+    var app = document.getElementById('app');
+    if (app && app.children.length) return { parent: app, before: app.firstChild };
+    return null;
+  }
+
+  var lastData = null;
+
   function render(data) {
     var old = document.getElementById(SECTION_ID);
     if (old) old.remove();
-    var mount = null;
-    for (var i = 0; i < MOUNT_SELECTORS.length; i++) {
-      mount = document.querySelector(MOUNT_SELECTORS[i]);
-      if (mount) break;
-    }
+    var mount = findMount();
     if (!mount) return false;
+    lastData = data;
 
     var s = data.summary || {};
     var list = data.list || [];
@@ -107,14 +143,21 @@
     el.id = SECTION_ID;
     el.innerHTML =
       '<style>' +
-      '#' + SECTION_ID + '{margin:0 0 16px;padding:16px;border:1px solid #e5e7eb;border-radius:8px;background:#fff;color:#1f2937;font-size:14px;line-height:1.6}' +
+      '#' + SECTION_ID + '{margin:0 0 16px;padding:16px;border:1px solid #e5e7eb;border-radius:12px;background:#fff;color:#1f2937;font-size:14px;line-height:1.6}' +
+      '#' + SECTION_ID + '.ir-dark{background:#1e293b;border-color:#334155;color:#f1f5f9}' +
       '#' + SECTION_ID + ' h3{margin:0 0 8px;font-size:16px}' +
       '#' + SECTION_ID + ' .ir-sum{color:#4b5563;margin-bottom:8px}' +
+      '#' + SECTION_ID + '.ir-dark .ir-sum{color:#cbd5e1}' +
       '#' + SECTION_ID + ' .ir-note{color:#9ca3af;font-size:12px;margin-top:8px}' +
+      '#' + SECTION_ID + '.ir-dark .ir-note{color:#94a3b8}' +
+      '#' + SECTION_ID + ' .ir-empty{color:#9ca3af}' +
+      '#' + SECTION_ID + '.ir-dark .ir-empty{color:#94a3b8}' +
       '#' + SECTION_ID + ' table{width:100%;border-collapse:collapse;margin-top:8px;font-size:13px}' +
       '#' + SECTION_ID + ' th,#' + SECTION_ID + ' td{border-bottom:1px solid #f3f4f6;padding:6px 4px;text-align:left}' +
-      '#' + SECTION_ID + ' .ir-btn{padding:4px 10px;border:1px solid #18a058;border-radius:4px;background:#18a058;color:#fff;cursor:pointer}' +
+      '#' + SECTION_ID + '.ir-dark th,#' + SECTION_ID + '.ir-dark td{border-bottom-color:#334155}' +
+      '#' + SECTION_ID + ' .ir-btn{padding:4px 10px;border:1px solid #18a058;border-radius:6px;background:#18a058;color:#fff;cursor:pointer}' +
       '#' + SECTION_ID + ' .ir-msg{margin-top:8px;color:#b45309}' +
+      '#' + SECTION_ID + '.ir-dark .ir-msg{color:#fbbf24}' +
       '</style>' +
       '<h3>我的奖励</h3>' +
       '<div class="ir-sum">重置卡：<b>' + (s.reset_count || 0) + '</b> 张' +
@@ -126,8 +169,10 @@
       '<div class="ir-msg" id="ir-msg"></div>' +
       (list.length
         ? '<table><thead><tr><th>类型</th><th>额度</th><th>来自邀请</th><th>状态</th><th>到期日</th><th>使用日</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table>'
-        : '<div style="color:#9ca3af">暂无奖励记录。邀请好友注册并购买套餐（体验包除外）即可获得奖励。</div>') +
+        : '<div class="ir-empty">暂无奖励记录。邀请好友注册并购买套餐（体验包除外）即可获得奖励。</div>') +
       '<div class="ir-note">重置卡：月付套餐有效期内使用，流量清零，每月限用 1 张，30 天有效。加油包：任意有效套餐下使用，直接增加套餐流量，30 天有效。</div>';
+
+    applyTheme(el);
 
     el.addEventListener('click', function (ev) {
       var btn = ev.target && ev.target.closest ? ev.target.closest('[data-act]') : null;
@@ -147,8 +192,8 @@
       });
     });
 
-    if (mount.firstChild) mount.insertBefore(el, mount.firstChild);
-    else mount.appendChild(el);
+    if (mount.before) mount.parent.insertBefore(el, mount.before);
+    else mount.parent.appendChild(el);
     return true;
   }
 
@@ -169,23 +214,35 @@
     });
   }
 
-  function maybeInject() {
-    var old = document.getElementById(SECTION_ID);
-    if (window.location.hash.indexOf('#/invite') !== 0) {
+  function onInvitePage() {
+    return window.location.hash.indexOf('#/invite') === 0;
+  }
+
+  // Vue 重渲染可能把注入的节点清掉：每 2 秒自检一次，掉了就用缓存数据重挂，
+  // 没缓存数据时才重新拉接口。
+  function ensureInjected() {
+    if (!onInvitePage()) {
+      var old = document.getElementById(SECTION_ID);
       if (old) old.remove();
       return;
     }
-    if (old) return;
-    // SPA 渲染是异步的，等内容区出现再挂（最多等约 8 秒）
+    if (document.getElementById(SECTION_ID)) return;
+    if (lastData) render(lastData);
+    else load(false);
+  }
+
+  function maybeInject() {
+    if (!onInvitePage()) {
+      var old = document.getElementById(SECTION_ID);
+      if (old) old.remove();
+      return;
+    }
+    if (document.getElementById(SECTION_ID)) return;
+    // SPA 渲染是异步的，等标题出现再挂（最多等约 8 秒）
     var tries = 0;
     var timer = setInterval(function () {
       tries++;
-      var mount = null;
-      for (var i = 0; i < MOUNT_SELECTORS.length; i++) {
-        mount = document.querySelector(MOUNT_SELECTORS[i]);
-        if (mount && mount.children.length) break;
-        mount = null;
-      }
+      var mount = findMount();
       if (mount || tries >= 16) {
         clearInterval(timer);
         if (mount) load(false);
@@ -195,6 +252,13 @@
 
   try {
     window.addEventListener('hashchange', maybeInject);
+    setInterval(ensureInjected, 2000);
+    // 跟随深色/浅色切换：html 的 dark 类变化时重设卡片配色
+    if (window.MutationObserver && document.documentElement) {
+      new MutationObserver(function () {
+        applyTheme(document.getElementById(SECTION_ID));
+      }).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    }
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', maybeInject);
     } else {
