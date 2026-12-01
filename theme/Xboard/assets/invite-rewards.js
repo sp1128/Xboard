@@ -106,7 +106,8 @@
   // 挂载点：插到内容区「我的邀请与佣金」标题行之前（跟内容一起滚动，位置自然）。
   // 关键：标题行是横向 flex（标题 +「生成邀请码」按钮同行），不能直接插到标题
   // 前面——那样奖励区会变成 flex 子项被横向挤压。从标题往上走，父级是横向
-  // flex 或多列 grid 就继续往上抬，直到脱离横向布局，插到整行之前。
+  // flex / 多列 grid、或是只包着当前节点一个元素的纯包装层，就继续往上抬，
+  // 直到脱离横向布局，插到整行之前。
   // 找不到标题时退回 #app（整页顶部兜底）。
   function findMount() {
     try {
@@ -128,7 +129,9 @@
             (cs.flexDirection === 'row' || cs.flexDirection === 'row-reverse');
           var isMultiColGrid = disp === 'grid' &&
             cs.gridTemplateColumns && cs.gridTemplateColumns.trim().split(/\s+/).length > 1;
-          if (isRowFlex || isMultiColGrid) node = p;
+          var isSingleChildWrapper = false;
+          try { isSingleChildWrapper = p.children && p.children.length === 1; } catch (e) { /* 忽略 */ }
+          if (isRowFlex || isMultiColGrid || isSingleChildWrapper) node = p;
           else break;
         }
         if (node.parentNode) return { parent: node.parentNode, before: node };
