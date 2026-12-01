@@ -13,22 +13,39 @@
 
   var API_BASE = '/api/v1/user/invite/rewards';
   var SECTION_ID = 'invite-rewards-section';
-  var TOKEN_KEY = 'Vue_Naive_access_token';
-  var MOUNT_SELECTORS = ['#app .n-layout-content', '#app main', '#app > div'];
+  // 注意（2026-12-01 实测踩坑）：用户端 SPA 的 storage helper 会把 key 转大写，
+  // token 实际存在 localStorage['VUE_NAIVE_ACCESS_TOKEN']，不是 'Vue_Naive_access_token'。
+  // 之前读错 key 导致 getToken() 恒为 null、load() 静默退出，奖励区一直不显示。
+  // 两个 key 都试，localStorage 优先、sessionStorage 兜底。
+  var TOKEN_KEYS = ['VUE_NAIVE_ACCESS_TOKEN', 'Vue_Naive_access_token'];
+  // 挂载点：直接挂 #app 下（Vue 根节点的兄弟节点），不进 Vue 的虚拟 DOM，
+  // 既不会被 Vue 重渲染清掉，也不会挤进 n-layout 的 flex 布局。等 #app 有子节点
+  // （即 Vue 已挂载）后再插入，避免在 Vue 挂载前被 innerHTML 替换掉。
+  var MOUNT_SELECTORS = ['#app'];
+
+  function extractToken(raw) {
+    if (!raw) return null;
+    var val = raw;
+    try {
+      var parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && parsed.value) val = parsed.value;
+    } catch (e) { /* 非 JSON，直接当 token 用 */ }
+    if (!val || typeof val !== 'string') return null;
+    // 登录接口返回的 token 本身不带 Bearer 前缀（拦截器会补）；已带时不再重复补
+    if (val.indexOf('Bearer ') !== 0) val = 'Bearer ' + val;
+    return val;
+  }
 
   function getToken() {
     try {
-      var raw = localStorage.getItem(TOKEN_KEY);
-      if (!raw) return null;
-      var val = raw;
-      try {
-        var parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object' && parsed.value) val = parsed.value;
-      } catch (e) { /* 非 JSON，直接当 token 用 */ }
-      if (!val) return null;
-      // 登录接口返回的 auth_data 本身已带 Bearer 前缀；没带时补上
-      if (val.indexOf('Bearer ') !== 0) val = 'Bearer ' + val;
-      return val;
+      var stores = [localStorage, sessionStorage];
+      for (var s = 0; s < stores.length; s++) {
+        for (var k = 0; k < TOKEN_KEYS.length; k++) {
+          var t = extractToken(stores[s].getItem(TOKEN_KEYS[k]));
+          if (t) return t;
+        }
+      }
+      return null;
     } catch (e) {
       return null;
     }
