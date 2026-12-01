@@ -227,8 +227,10 @@ class MailService
         $percentage = ($ud / $transfer_enable) * 100;
         if ($percentage < 80)
             return false;
-        if ($percentage >= 100)
-            return false;
+        // 注意（2026-12-01 修）：之前这里有 if ($percentage >= 100) return false，
+        // 导致用量从 80% 以下直接冲过 100% 的用户（两次每小时检查之间烧完）
+        // 永远收不到提醒。去掉上限，>=80% 都提醒（含已超量），去重逻辑
+        // （缓存 + 邮件日志）保证每人只发一次，不会重复发。
         return true;
     }
 
