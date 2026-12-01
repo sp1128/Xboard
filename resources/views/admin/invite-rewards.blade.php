@@ -141,7 +141,12 @@
   var API = '/api/v2/{{ $secure_path }}/invite-reward';
 
   function getToken() {
-    var keys = ['Xboard_access_token', 'access_token'];
+    // 注意（2026-12-01 实测踩坑）：SPA 的 storage helper 会把 key 转大写，
+    // 后台 token 实际存在 localStorage['VUE_NAIVE_ACCESS_TOKEN']，
+    // 不是 'Xboard_access_token'（umi.js 里根本没有这个键）。之前只试后两个
+    // 导致已登录后台仍显示“未登录”。两个 key 都试，localStorage 优先、
+    // sessionStorage 兜底。
+    var keys = ['VUE_NAIVE_ACCESS_TOKEN', 'Vue_Naive_access_token', 'Xboard_access_token', 'access_token', 'ACCESS_TOKEN'];
     var stores = [localStorage, sessionStorage];
     for (var s = 0; s < stores.length; s++) {
       for (var k = 0; k < keys.length; k++) {
