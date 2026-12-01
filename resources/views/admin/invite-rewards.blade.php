@@ -137,7 +137,8 @@
 <script>
 (function () {
   'use strict';
-  var API = '/{{ $secure_path }}/invite-reward';
+  // 注意：后台 V2 接口挂在 /api/v2 前缀下（RouteServiceProvider），完整路径是 /api/v2/{secure_path}/invite-reward/…
+  var API = '/api/v2/{{ $secure_path }}/invite-reward';
 
   function getToken() {
     var keys = ['Xboard_access_token', 'access_token'];
