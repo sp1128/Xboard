@@ -14,6 +14,9 @@
  * - 2026-12-01 挂载点：挂 #app 下会整块浮在整个应用上方（盖住侧边栏区域），
  *   且在深色主题下白底卡片极扎眼。改为挂到内容区「我的邀请与佣金」标题之前，
  *   并跟随深色/浅色主题换色。
+ * - 2026-12-01 标题行是横向 flex（标题 +「生成邀请码」按钮同行），直接插到标题
+ *   前面会让奖励区变成 flex 子项、被横向挤压、标题被挤到右边换行。修法：从标题
+ *   往上走，父级是横向 flex / 多列 grid 就继续往上抬，插到整行之前。
  */
 (function () {
   'use strict';
@@ -100,7 +103,10 @@
     el.classList.toggle('ir-dark', isDark());
   }
 
-  // 挂载点：优先插到内容区「我的邀请与佣金」标题之前（跟内容一起滚动，位置自然）；
+  // 挂载点：插到内容区「我的邀请与佣金」标题行之前（跟内容一起滚动，位置自然）。
+  // 关键：标题行是横向 flex（标题 +「生成邀请码」按钮同行），不能直接插到标题
+  // 前面——那样奖励区会变成 flex 子项被横向挤压。从标题往上走，父级是横向
+  // flex 或多列 grid 就继续往上抬，直到脱离横向布局，插到整行之前。
   // 找不到标题时退回 #app（整页顶部兜底）。
   function findMount() {
     try {
@@ -110,7 +116,23 @@
         var t = els[i].textContent ? els[i].textContent.trim() : '';
         if (t === HEADING_TEXT) { best = els[i]; break; }
       }
-      if (best && best.parentNode) return { parent: best.parentNode, before: best };
+      if (best && best.parentNode) {
+        var node = best;
+        while (node.parentNode) {
+          var p = node.parentNode;
+          var cs = null;
+          try { cs = window.getComputedStyle(p); } catch (e) { /* 按非横向处理 */ }
+          if (!cs) break;
+          var disp = cs.display;
+          var isRowFlex = (disp === 'flex' || disp === 'inline-flex') &&
+            (cs.flexDirection === 'row' || cs.flexDirection === 'row-reverse');
+          var isMultiColGrid = disp === 'grid' &&
+            cs.gridTemplateColumns && cs.gridTemplateColumns.trim().split(/\s+/).length > 1;
+          if (isRowFlex || isMultiColGrid) node = p;
+          else break;
+        }
+        if (node.parentNode) return { parent: node.parentNode, before: node };
+      }
     } catch (e) { /* 退回兜底 */ }
     var app = document.getElementById('app');
     if (app && app.children.length) return { parent: app, before: app.firstChild };
@@ -143,7 +165,7 @@
     el.id = SECTION_ID;
     el.innerHTML =
       '<style>' +
-      '#' + SECTION_ID + '{margin:0 0 16px;padding:16px;border:1px solid #e5e7eb;border-radius:12px;background:#fff;color:#1f2937;font-size:14px;line-height:1.6}' +
+      '#' + SECTION_ID + '{display:block;width:100%;box-sizing:border-box;margin:0 0 16px;padding:16px;border:1px solid #e5e7eb;border-radius:12px;background:#fff;color:#1f2937;font-size:14px;line-height:1.6}' +
       '#' + SECTION_ID + '.ir-dark{background:#1e293b;border-color:#334155;color:#f1f5f9}' +
       '#' + SECTION_ID + ' h3{margin:0 0 8px;font-size:16px}' +
       '#' + SECTION_ID + ' .ir-sum{color:#4b5563;margin-bottom:8px}' +
