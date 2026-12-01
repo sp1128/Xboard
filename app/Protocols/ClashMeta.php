@@ -238,14 +238,10 @@ class ClashMeta extends AbstractProtocol
      */
     public function buildRules($config)
     {
-        // 订阅域名（商城）走代理组，不走 DIRECT（2026-12-01 修）：
-        // 上游原写法是 DOMAIN,{host},DIRECT，但商城走 Cloudflare，
-        // 国内直连 CF 会被 GFW 拦 TLS 握手，客户打不开商城。
-        // 改成走代理组（app_name），节点在海外、到 CF 是通的。
-        $subsDomain = request()->header('Host');
-        if ($subsDomain) {
-            array_unshift($config['rules'], "DOMAIN,{$subsDomain}," . admin_setting('app_name', 'XBoard'));
-        }
+        // 2026-12-01：删掉上游“订阅域名 DIRECT”规则。
+        // 上游原写法按请求 Host 在 rules 首行插 DOMAIN,{host},DIRECT，
+        // 商城走 Cloudflare，国内直连 CF 会被 GFW 拦 TLS 握手，客户打不开商城。
+        // 直接去掉，不针对本站写规则，store 域名走正常规则链、兜底 MATCH 走代理。
         // // Force the nodes ip to be a direct rule
         // collect($this->servers)->pluck('host')->map(function ($host) {
         //     $host = trim($host);
