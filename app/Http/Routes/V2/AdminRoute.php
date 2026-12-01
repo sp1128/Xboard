@@ -20,6 +20,7 @@ use App\Http\Controllers\V2\Admin\PaymentController;
 use App\Http\Controllers\V2\Admin\SystemController;
 use App\Http\Controllers\V2\Admin\ThemeController;
 use App\Http\Controllers\V2\Admin\TrafficResetController;
+use App\Http\Controllers\V2\Admin\InviteRewardController;
 use Illuminate\Contracts\Routing\Registrar;
 
 class AdminRoute
@@ -292,6 +293,16 @@ class AdminRoute
                 $router->get('stats', [TrafficResetController::class, 'stats']);
                 $router->get('user/{userId}/history', [TrafficResetController::class, 'userHistory']);
                 $router->post('reset-user', [TrafficResetController::class, 'resetUser']);
+            });
+
+            // 邀请奖励管理
+            $router->group([
+                'prefix' => 'invite-reward'
+            ], function ($router) {
+                $router->any('/fetch', [InviteRewardController::class, 'fetch']);
+                $router->get('/stats', [InviteRewardController::class, 'stats']);
+                $router->post('/grant', [InviteRewardController::class, 'grant']);
+                $router->post('/void', [InviteRewardController::class, 'void']);
             });
         });
 
