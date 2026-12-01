@@ -111,10 +111,13 @@ class Clash extends AbstractProtocol
      */
     public function buildRules($config)
     {
-        // Force the current subscription domain to be a direct rule
+        // 订阅域名（商城）走代理组，不走 DIRECT（2026-12-01 修）：
+        // 上游原写法是 DOMAIN,{host},DIRECT，但商城走 Cloudflare，
+        // 国内直连 CF 会被 GFW 拦 TLS 握手，客户打不开商城。
+        // 改成走代理组（app_name），节点在海外、到 CF 是通的。
         $subsDomain = request()->header('Host');
         if ($subsDomain) {
-            array_unshift($config['rules'], "DOMAIN,{$subsDomain},DIRECT");
+            array_unshift($config['rules'], "DOMAIN,{$subsDomain}," . admin_setting('app_name', 'XBoard'));
         }
 
         return $config;
