@@ -30,6 +30,7 @@ class InviteRewardService
     public const TOPUP_CAP_GB = 100; // 加油包额度上限（GB）
     public const TRIAL_PLAN_ID = 1; // 体验包 plan_id，不触发奖励
     public const BYTES_PER_GB = 1073741824;
+    public const MIN_PAID_AMOUNT = 1000; // 被邀请人首单实付门槛（分），不足 10 元不发奖励，防 0 元单和低价小号刷奖励
 
     /**
      * 订单完成时给邀请人发奖励。返回新建的奖励，条件不满足返回 null。
@@ -60,6 +61,10 @@ class InviteRewardService
             return null;
         }
         if ($order->period === Plan::PERIOD_RESET_TRAFFIC) {
+            return null;
+        }
+        // 实付金额门槛：0 元单、低价单不触发
+        if ((int) $order->total_amount < self::MIN_PAID_AMOUNT) {
             return null;
         }
 

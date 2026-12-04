@@ -52,6 +52,21 @@ class ServerService
      * @param User $user
      * @return array
      */
+    /**
+     * 不下发“固定凭证”节点（转售上游节点，所有用户共用同一个 UUID/密码）的套餐 ID。
+     * 固定凭证一旦下发就无法按用户吊销，用户到期后仍能继续用，所以体验包用户不给。
+     */
+    public const FIXED_CREDENTIAL_EXCLUDED_PLAN_IDS = [1];
+
+    /**
+     * 节点是否配置了固定凭证（protocol_settings.fixed_uuid / fixed_password）。
+     */
+    public static function hasFixedCredential(Server $server): bool
+    {
+        return (bool) (data_get($server, 'protocol_settings.fixed_uuid')
+            || data_get($server, 'protocol_settings.fixed_password'));
+    }
+
     public static function getAvailableServers(User $user): array
     {
         $servers = Server::whereJsonContains('group_ids', (string) $user->group_id)
@@ -64,6 +79,10 @@ class ServerService
             ->orderBy('sort', 'ASC')
             ->get()
             ->append(['last_check_at', 'last_push_at', 'online', 'is_online', 'available_status', 'cache_key', 'server_key']);
+
+        if (in_array((int) $user->plan_id, self::FIXED_CREDENTIAL_EXCLUDED_PLAN_IDS, true)) {
+            $servers = $servers->reject(fn(Server $server) => self::hasFixedCredential($server))->values();
+        }
 
         $servers = collect($servers)->map(function ($server) use ($user) {
             // 判断动态端口
