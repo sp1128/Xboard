@@ -8,8 +8,8 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 /**
- * 支付回调重放：同一笔网关流水号（callback_no）已经开通过一张订单，
- * 不能再拿它去开通另一张订单。
+ * 支付回调：同一笔网关流水号（callback_no）不能开通第二张订单；
+ * 回调带了实付金额时不能少于订单原价。
  */
 class PaymentCallbackReplayTest extends TestCase
 {
@@ -33,14 +33,31 @@ class PaymentCallbackReplayTest extends TestCase
         $this->assertTrue($this->handle('2026120400000001', 'INV-001'));
     }
 
-    private function handle(string $tradeNo, string $callbackNo): bool
+    public function test_rejects_underpaid_callback(): void
+    {
+        $order = $this->makeOrder('2026120400000002', Order::STATUS_PENDING);
+
+        $this->assertFalse($this->handle('2026120400000002', 'EP-UNDER', 999));
+        $this->assertSame(Order::STATUS_PENDING, (int) $order->fresh()->status);
+    }
+
+    public function test_accepts_base_or_fee_inclusive_amount(): void
+    {
+        $order = $this->makeOrder('2026120400000003', Order::STATUS_PENDING, null, 50);
+
+        $this->assertTrue(\App\Services\OrderService::isExpectedPaidAmount($order, 1000));
+        $this->assertTrue(\App\Services\OrderService::isExpectedPaidAmount($order, 1050));
+        $this->assertFalse(\App\Services\OrderService::isExpectedPaidAmount($order, 999));
+    }
+
+    private function handle(string $tradeNo, string $callbackNo, ?int $amount = null): bool
     {
         $method = new \ReflectionMethod(PaymentController::class, 'handle');
         $method->setAccessible(true);
-        return (bool) $method->invoke(new PaymentController(), $tradeNo, $callbackNo);
+        return (bool) $method->invoke(new PaymentController(), $tradeNo, $callbackNo, $amount);
     }
 
-    private function makeOrder(string $tradeNo, int $status, ?string $callbackNo = null): Order
+    private function makeOrder(string $tradeNo, int $status, ?string $callbackNo = null, ?int $handling = null): Order
     {
         $now = time();
         return Order::forceCreate([
@@ -51,6 +68,7 @@ class PaymentCallbackReplayTest extends TestCase
             'trade_no' => $tradeNo,
             'callback_no' => $callbackNo,
             'total_amount' => 1000,
+            'handling_amount' => $handling,
             'status' => $status,
             'created_at' => $now,
             'updated_at' => $now,

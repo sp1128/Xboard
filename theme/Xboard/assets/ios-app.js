@@ -95,19 +95,50 @@
       .replace(/'/g, '&#39;');
   }
 
+  // 后台写的公告/知识库/套餐说明是 HTML，渲染前按白名单清洗：
+  // 只保留排版类标签和少数安全属性，链接/图片地址只允许 http(s)、站内路径、锚点和 mailto。
+  var SANITIZE_TAGS = {
+    a: 1, abbr: 1, b: 1, blockquote: 1, br: 1, code: 1, del: 1, div: 1, em: 1, figcaption: 1, figure: 1,
+    h1: 1, h2: 1, h3: 1, h4: 1, h5: 1, h6: 1, hr: 1, i: 1, img: 1, kbd: 1, li: 1, mark: 1, ol: 1, p: 1,
+    pre: 1, s: 1, small: 1, span: 1, strong: 1, sub: 1, sup: 1, table: 1, tbody: 1, td: 1, tfoot: 1,
+    th: 1, thead: 1, tr: 1, u: 1, ul: 1
+  };
+  var SANITIZE_DROP_WITH_CONTENT = { script: 1, style: 1, iframe: 1, object: 1, embed: 1, template: 1, noscript: 1, svg: 1, math: 1, form: 1, textarea: 1, select: 1, button: 1, link: 1, meta: 1, base: 1 };
+  var SANITIZE_ATTRS = { title: 1, alt: 1, colspan: 1, rowspan: 1, align: 1, width: 1, height: 1, start: 1, 'class': 1, 'data-lang': 1 };
+
   function sanitizeHtml(raw) {
     try {
       var doc = new DOMParser().parseFromString(String(raw || ''), 'text/html');
-      doc.body.querySelectorAll('script,style,iframe,object,embed,link,meta').forEach(function (el) { el.remove(); });
-      doc.body.querySelectorAll('*').forEach(function (el) {
-        Array.from(el.attributes).forEach(function (attr) {
-          var name = attr.name.toLowerCase();
-          var val = String(attr.value || '').trim().toLowerCase();
-          if (name.indexOf('on') === 0 || ((name === 'href' || name === 'src') && val.indexOf('javascript:') === 0)) {
-            el.removeAttribute(attr.name);
+      var walk = function (parent) {
+        Array.from(parent.childNodes).forEach(function (node) {
+          if (node.nodeType === 3) return; // 文本
+          if (node.nodeType !== 1) { node.remove(); return; } // 注释等
+          var tag = node.nodeName.toLowerCase();
+          if (SANITIZE_DROP_WITH_CONTENT[tag]) { node.remove(); return; }
+          if (!SANITIZE_TAGS[tag]) {
+            // 不认识的标签：去掉标签本身，保留（清洗后的）子内容
+            walk(node);
+            while (node.firstChild) parent.insertBefore(node.firstChild, node);
+            node.remove();
+            return;
           }
+          Array.from(node.attributes).forEach(function (attr) {
+            var name = attr.name.toLowerCase();
+            var keep = SANITIZE_ATTRS[name] ||
+              (name === 'href' && tag === 'a' && isSafeUrl(attr.value)) ||
+              (name === 'src' && tag === 'img' && isSafeUrl(attr.value) && !/^mailto:/i.test(String(attr.value).trim())) ||
+              // 保留排版用的内联样式，但不允许加载外部资源或旧 IE 表达式
+              (name === 'style' && !/url\s*\(|expression\s*\(|@import|behavior\s*:|javascript:/i.test(attr.value));
+            if (!keep) node.removeAttribute(attr.name);
+          });
+          if (tag === 'a' && /^https?:\/\//i.test(node.getAttribute('href') || '')) {
+            node.setAttribute('target', '_blank');
+            node.setAttribute('rel', 'noopener noreferrer');
+          }
+          walk(node);
         });
-      });
+      };
+      walk(doc.body);
       return doc.body.innerHTML;
     } catch (e) {
       return esc(raw);

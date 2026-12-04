@@ -417,3 +417,45 @@ test('knowledge base renders GFM tables, images, bare URLs, ordered list starts,
     assert.match(doc.querySelector('.ios-sheet-body').textContent, /FlClash 正文/);
   } finally { dom.window.close(); }
 });
+
+test('knowledge HTML body is sanitized with an allowlist', async () => {
+  const payloads = [
+    '<p>正文<a href="java\tscript:alert(1)">tab</a></p>',
+    '<p><a href="https://example.com/doc" onclick="x()">外链</a><a href="#/knowledge/2">站内</a></p>',
+    '<p><form action="javascript:alert(1)"><button formaction="javascript:alert(2)">提交</button></form></p>',
+    '<p><svg><a xlink:href="javascript:alert(3)"><text>svg</text></a></svg></p>',
+    '<p><img src="x" onerror="alert(4)"><img src="https://example.com/a.png"></p>',
+    '<p><details open ontoggle="alert(5)"><summary>展开</summary>内容</details></p>',
+    '<p style="color:red">红字</p><p style="background:url(https://evil.test/x)">背景</p>'
+  ].join('');
+  const { dom } = await mountSpa('#/knowledge', {
+    'user/knowledge/fetch': {
+      '开始使用': [{ id: 1, category: '开始使用', title: '安全测试', updated_at: 1732500000, body: payloads }]
+    }
+  });
+  try {
+    const doc = dom.window.document;
+    doc.querySelector('[data-kb-id="1"]').click();
+    const prose = doc.querySelector('.sl-prose');
+    assert.ok(prose);
+    for (const el of prose.querySelectorAll('*')) {
+      for (const attr of Array.from(el.attributes)) {
+        assert.ok(!/^on/i.test(attr.name), `event handler kept: ${attr.name}`);
+        assert.ok(!/javascript:/i.test(attr.value.replace(/\s+/g, '')), `javascript url kept: ${attr.name}=${attr.value}`);
+      }
+    }
+    assert.equal(prose.querySelectorAll('form,button,svg,details').length, 0);
+    const external = prose.querySelector('a[href="https://example.com/doc"]');
+    assert.ok(external);
+    assert.equal(external.getAttribute('target'), '_blank');
+    assert.equal(external.getAttribute('rel'), 'noopener noreferrer');
+    const internal = prose.querySelector('a[href="#/knowledge/2"]');
+    assert.ok(internal);
+    assert.equal(internal.getAttribute('target'), null);
+    assert.equal(prose.querySelectorAll('img[src="x"]').length, 0);
+    assert.ok(prose.querySelector('img[src="https://example.com/a.png"]'));
+    assert.ok(/展开/.test(prose.textContent));
+    const styled = Array.from(prose.querySelectorAll('p[style]')).map(p => p.getAttribute('style'));
+    assert.deepEqual(styled, ['color:red']);
+  } finally { dom.window.close(); }
+});

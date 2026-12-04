@@ -109,17 +109,43 @@ class Plugin extends AbstractPlugin implements PaymentInterface
         $gateway->setAlipayPublicKey($this->getConfig('public_key'));
 
         try {
-            if ($gateway->verify($params)) {
-                return [
-                    'trade_no' => $params['out_trade_no'],
-                    'callback_no' => $params['trade_no']
-                ];
-            } else {
+            if (!$gateway->verify($params)) {
                 return false;
             }
         } catch (\Exception $e) {
             return false;
         }
+
+        // 签名通过后再核对：通知必须是发给本应用的，且带上实付金额交给上层核对订单金额
+        $appId = (string) $this->getConfig('app_id');
+        if ($appId === '' || (string) ($params['app_id'] ?? '') !== $appId) {
+            return false;
+        }
+        $amount = self::yuanToCents($params['total_amount'] ?? null);
+        if ($amount === null) {
+            return false;
+        }
+
+        return [
+            'trade_no' => $params['out_trade_no'],
+            'callback_no' => $params['trade_no'],
+            'amount' => $amount,
+        ];
+    }
+
+    /**
+     * 支付宝金额（元，字符串如 "18.88"）转成分；格式不对返回 null。
+     */
+    public static function yuanToCents($yuan): ?int
+    {
+        if (!is_string($yuan) && !is_int($yuan) && !is_float($yuan)) {
+            return null;
+        }
+        $yuan = trim((string) $yuan);
+        if (!preg_match('/^\d+(\.\d{1,2})?$/', $yuan)) {
+            return null;
+        }
+        return (int) round(((float) $yuan) * 100);
     }
 
     /**
@@ -149,6 +175,12 @@ class Plugin extends AbstractPlugin implements PaymentInterface
             $resp = $gw->getResponse();
             if (($resp['trade_status'] ?? '') !== 'TRADE_SUCCESS')
                 return false;
+            // 核对实付金额，少付不开通
+            $paid = self::yuanToCents($resp['total_amount'] ?? null);
+            if ($paid === null || !\App\Services\OrderService::isExpectedPaidAmount($order, $paid)) {
+                Log::warning('Zhiyishou syncOrder amount mismatch', ['trade_no' => $order->trade_no, 'paid' => $resp['total_amount'] ?? null]);
+                return false;
+            }
             $svc = new \App\Services\OrderService($order);
             if (!$svc->paid($resp['trade_no'] ?? ''))
                 return false;

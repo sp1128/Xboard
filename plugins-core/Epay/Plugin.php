@@ -172,9 +172,14 @@ class Plugin extends AbstractPlugin implements PaymentInterface
             $outTradeNo = substr($outTradeNo, 0, $dashPos);
         }
 
-        return [
+        $result = [
             'trade_no' => $outTradeNo,
             'callback_no' => $params['trade_no']
         ];
+        // 带上实付金额（分）交给上层核对订单金额；网关没给 money 时不核对
+        if (isset($params['money']) && preg_match('/^\d+(\.\d{1,2})?$/', trim((string) $params['money']))) {
+            $result['amount'] = (int) round(((float) $params['money']) * 100);
+        }
+        return $result;
     }
 }
