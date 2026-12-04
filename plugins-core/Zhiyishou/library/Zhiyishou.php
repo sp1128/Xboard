@@ -90,7 +90,8 @@ class Zhiyishou
 
     public function send()
     {
-        $response = Http::get('https://openapi.alipay.com/gateway.do', $this->buildParam())->json();
+        // 短超时：查单在用户请求里同步执行，支付宝慢时不能长时间占住 worker
+        $response = Http::connectTimeout(3)->timeout(5)->get('https://openapi.alipay.com/gateway.do', $this->buildParam())->json();
         $resKey = str_replace('.', '_', $this->method) . '_response';
         if (!isset($response[$resKey]))
             throw new \Exception('从支付宝请求失败');

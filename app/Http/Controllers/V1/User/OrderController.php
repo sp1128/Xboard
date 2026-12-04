@@ -16,6 +16,7 @@ use App\Services\PaymentService;
 use App\Services\PlanService;
 use App\Services\UserService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class OrderController extends Controller
@@ -180,7 +181,9 @@ class OrderController extends Controller
         }
         // 智易收 Agent 收款单的支付宝异步通知实测不推，前端轮询查状态时顺带
         // 主动查一次支付宝，付了就立刻开通，不用等 cron（最长 3 分钟）。
-        if ($order->status === Order::STATUS_PENDING && class_exists(\Plugin\Zhiyishou\Plugin::class)) {
+        // 节流：同一订单 10 秒内最多查一次支付宝，防止刷接口占住 worker、耗光支付宝接口配额。
+        if ($order->status === Order::STATUS_PENDING && class_exists(\Plugin\Zhiyishou\Plugin::class)
+            && Cache::add('zhiyishou_sync_' . $order->id, 1, 10)) {
             \Plugin\Zhiyishou\Plugin::syncOrder($order);
             $order->refresh();
         }

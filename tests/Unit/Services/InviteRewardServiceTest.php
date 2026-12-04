@@ -47,6 +47,26 @@ class InviteRewardServiceTest extends TestCase
         $this->assertGreaterThanOrEqual($before + InviteRewardService::VALID_DAYS * 86400, (int) $reward->expires_at);
     }
 
+    public function test_no_reward_when_first_order_paid_below_threshold(): void
+    {
+        foreach ([0, InviteRewardService::MIN_PAID_AMOUNT - 1] as $amount) {
+            $inviter = $this->makeUser();
+            $invitee = $this->makeUser(['invite_user_id' => $inviter->id]);
+            $order = $this->makeCompletedOrder($invitee, $this->makePlan(), ['total_amount' => $amount]);
+
+            $this->assertNull($this->service()->grantForOrder($order), "total_amount={$amount}");
+        }
+    }
+
+    public function test_grants_reward_when_first_order_paid_exactly_threshold(): void
+    {
+        $inviter = $this->makeUser();
+        $invitee = $this->makeUser(['invite_user_id' => $inviter->id]);
+        $order = $this->makeCompletedOrder($invitee, $this->makePlan(), ['total_amount' => InviteRewardService::MIN_PAID_AMOUNT]);
+
+        $this->assertNotNull($this->service()->grantForOrder($order));
+    }
+
     public function test_grants_topup_at_ten_percent_when_inviter_on_group_4_plan(): void
     {
         $inviterPlan = $this->makePlan(['group_id' => 4]);
