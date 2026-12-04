@@ -139,7 +139,7 @@ class Plugin extends AbstractPlugin implements PaymentInterface
         return (string) ($ret['data']['status_code'] ?? '') === '1';
     }
 
-    private function apiPost(string $url, array $params): string|false
+    protected function apiPost(string $url, array $params): string|false
     {
         $ch = curl_init();
         curl_setopt($ch, CURLOPT_URL, $url);
