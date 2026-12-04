@@ -19,13 +19,14 @@ class PollZhiyishouOrders extends Command
 
     public function handle(): int
     {
-        if (!class_exists(\Plugin\Zhiyishou\Plugin::class)) {
-            $file = base_path('plugins-core/Zhiyishou/Plugin.php');
-            if (!is_file($file)) {
-                $this->warn('未找到智易收插件');
-                return self::SUCCESS;
-            }
+        // plugins-core 不在 composer 自动加载里，插件没被启用加载时手动引入
+        $file = base_path('plugins-core/Zhiyishou/Plugin.php');
+        if (!class_exists(\Plugin\Zhiyishou\Plugin::class) && is_file($file)) {
             require_once $file;
+        }
+        if (!class_exists(\Plugin\Zhiyishou\Plugin::class)) {
+            $this->warn('未找到智易收插件');
+            return self::SUCCESS;
         }
 
         $payment = Payment::where('payment', 'Zhiyishou')->first();
