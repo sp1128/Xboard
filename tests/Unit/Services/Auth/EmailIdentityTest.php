@@ -60,13 +60,25 @@ class EmailIdentityTest extends TestCase
     public function test_form_request_normalizes_email_before_validation(): void
     {
         $request = AuthRegister::create('/register', 'POST', [
-            'email' => 'José@例子.中国',
+            'email' => 'Jose@例子.中国',
             'password' => 'password123',
         ]);
         $request->setContainer(app())->setRedirector(app('redirect'));
         $request->validateResolved();
 
-        $this->assertSame('josé@xn--fsqu00a.xn--fiqs8s', $request->input('email'));
+        $this->assertSame('jose@xn--fsqu00a.xn--fiqs8s', $request->input('email'));
+    }
+
+    public function test_form_request_rejects_non_ascii_local_part(): void
+    {
+        $request = AuthRegister::create('/register', 'POST', [
+            'email' => 'José@例子.中国',
+            'password' => 'password123',
+        ]);
+        $request->setContainer(app())->setRedirector(app('redirect'));
+
+        $this->expectException(ValidationException::class);
+        $request->validateResolved();
     }
 
     public function test_admin_user_generation_validates_the_normalized_email_length(): void
