@@ -41,6 +41,17 @@ class PaymentController extends Controller
         }
         if ($order->status !== Order::STATUS_PENDING)
             return true;
+        // 同一笔网关流水号只能开通一张订单：防止拿一笔已付的回调去重放开通别的订单
+        $callbackNo = (string) $callbackNo;
+        if ($callbackNo !== '' && Order::where('callback_no', $callbackNo)
+            ->where('id', '!=', $order->id)
+            ->exists()) {
+            Log::warning('支付回调流水号已被其他订单使用，拒绝开通', [
+                'trade_no' => $tradeNo,
+                'callback_no' => $callbackNo,
+            ]);
+            return false;
+        }
         $orderService = new OrderService($order);
         if (!$orderService->paid($callbackNo)) {
             return false;

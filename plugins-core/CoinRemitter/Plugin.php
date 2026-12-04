@@ -106,22 +106,31 @@ class Plugin extends AbstractPlugin implements PaymentInterface
         if ($tradeNo === '' || $invoiceId === '') {
             return false;
         }
-        // 只有已付才放行；再向 CoinRemitter 查一次账单状态防伪造回调
+        // 只有已付才放行；再向 CoinRemitter 查一次账单防伪造回调。
+        // 注意：回调里的 custom_data1 是请求方随便填的，不能用来决定开通哪张订单。
+        // 必须以查单结果里的订单号为准，否则拿一张已付的便宜账单就能开通任意订单。
         if ($statusCode !== '1') {
             return false;
         }
-        $checked = $this->verifyInvoicePaid($invoiceId);
-        if (!$checked) {
+        $invoice = $this->fetchPaidInvoice($invoiceId);
+        if ($invoice === null) {
+            return false;
+        }
+        $verifiedTradeNo = $this->invoiceTradeNo($invoice);
+        if ($verifiedTradeNo === null || !hash_equals($verifiedTradeNo, $tradeNo)) {
             return false;
         }
 
         return [
-            'trade_no' => $tradeNo,
+            'trade_no' => $verifiedTradeNo,
             'callback_no' => $invoiceId
         ];
     }
 
-    private function verifyInvoicePaid(string $invoiceId): bool
+    /**
+     * 向 CoinRemitter 查账单，只有查到且已付（status_code=1）才返回账单数据。
+     */
+    private function fetchPaidInvoice(string $invoiceId): ?array
     {
         $network = strtoupper(trim($this->getConfig('network', 'TRC20')));
         if (!in_array($network, ['TRC20', 'ERC20'], true)) {
@@ -132,11 +141,42 @@ class Plugin extends AbstractPlugin implements PaymentInterface
             "https://api.coinremitter.com/api/v1/{$coin}/get-invoice",
             ['invoice_id' => $invoiceId]
         );
-        $ret = @json_decode($ret_raw, true);
-        if (empty($ret['success']) || empty($ret['data'])) {
-            return false;
+        $ret = is_string($ret_raw) ? @json_decode($ret_raw, true) : null;
+        if (!is_array($ret) || empty($ret['success']) || empty($ret['data']) || !is_array($ret['data'])) {
+            return null;
         }
-        return (string) ($ret['data']['status_code'] ?? '') === '1';
+        $data = $ret['data'];
+        if ((string) ($data['status_code'] ?? '') !== '1') {
+            return null;
+        }
+        // 查回来的账单号必须就是回调里的这张（接口返回了才校验）
+        if (isset($data['invoice_id']) && (string) $data['invoice_id'] !== $invoiceId) {
+            return null;
+        }
+        return $data;
+    }
+
+    /**
+     * 从查单结果里取出下单时写入的订单号：优先 custom_data1，
+     * 其次账单名 "StarLink-{trade_no}"（见 pay()）。都取不到返回 null。
+     */
+    private function invoiceTradeNo(array $invoice): ?string
+    {
+        $custom = $invoice['custom_data1'] ?? null;
+        if (is_string($custom) || is_int($custom)) {
+            $custom = trim((string) $custom);
+            if ($custom !== '') {
+                return $custom;
+            }
+        }
+        $name = $invoice['name'] ?? null;
+        if (is_string($name) && str_starts_with($name, 'StarLink-')) {
+            $fromName = trim(substr($name, strlen('StarLink-')));
+            if ($fromName !== '') {
+                return $fromName;
+            }
+        }
+        return null;
     }
 
     protected function apiPost(string $url, array $params): string|false
