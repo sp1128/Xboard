@@ -130,7 +130,8 @@ class CheckCommission extends Command
                     'template_value' => [
                         'name' => admin_setting('app_name', 'XBoard'),
                         'amount' => number_format($commissionBalance / 100, 2),
-                        'invited_email' => $invitedUser ? $invitedUser->email : '',
+                        // 只给邀请人看打码后的邮箱，与“我的奖励”页面一致
+                        'invited_email' => $invitedUser ? \App\Services\InviteRewardService::maskEmail($invitedUser->email) : '',
                         'order_amount' => number_format($order->total_amount / 100, 2),
                         'total_balance' => number_format($inviter->commission_balance / 100, 2),
                     ],

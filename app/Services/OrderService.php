@@ -379,6 +379,17 @@ class OrderService
         }
     }
 
+    /**
+     * 网关回调的实付金额（分）是否足额。
+     * 只要求不低于订单原价（不含手续费）：网关有的只收原价、自己另加手续费，
+     * 有的收含手续费的总价；用户中途换支付方式后手续费也会变，
+     * 所以不要求精确相等，只拦截少付。
+     */
+    public static function isExpectedPaidAmount(Order $order, int $paidAmount): bool
+    {
+        return $paidAmount >= (int) $order->total_amount;
+    }
+
     public function paid(string $callbackNo)
     {
         try {

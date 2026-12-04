@@ -233,7 +233,7 @@ class InviteRewardService
                     'amount_gb' => round($r->amount / self::BYTES_PER_GB, 2),
                     'status' => (int) $r->status,
                     'status_name' => $statusNames[$r->status] ?? '',
-                    'invitee_email' => $r->invitee ? $this->maskEmail($r->invitee->email) : '',
+                    'invitee_email' => $r->invitee ? self::maskEmail($r->invitee->email) : '',
                     'created_at' => (int) $r->created_at,
                     'expires_at' => (int) $r->expires_at,
                     'used_at' => $r->used_at ? (int) $r->used_at : null,
@@ -243,7 +243,7 @@ class InviteRewardService
         ];
     }
 
-    private function maskEmail(?string $email): string
+    public static function maskEmail(?string $email): string
     {
         if (!$email || !str_contains($email, '@')) {
             return '';
@@ -264,6 +264,9 @@ class InviteRewardService
         }
 
         return DB::transaction(function () use ($freshUser, $rewardId) {
+            // 先锁用户行，把同一用户的重置卡使用串行化：只锁单张卡时，
+            // 并发提交两张不同的卡会同时通过“每月 1 张”的检查
+            $freshUser = User::where('id', $freshUser->id)->lockForUpdate()->first() ?? $freshUser;
             $reward = InviteReward::where('user_id', $freshUser->id)
                 ->where('id', $rewardId)
                 ->lockForUpdate()

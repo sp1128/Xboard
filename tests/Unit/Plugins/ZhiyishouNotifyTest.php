@@ -49,7 +49,29 @@ class ZhiyishouNotifyTest extends TestCase
         $this->assertSame([
             'trade_no' => '2026120412345678',
             'callback_no' => '2026120422001400000000000001',
+            'amount' => 1000,
         ], $this->plugin()->notify($this->signed()));
+    }
+
+    public function test_rejects_notification_for_another_app(): void
+    {
+        // 签名有效，但通知是发给另一个支付宝应用的
+        $this->assertFalse($this->plugin()->notify($this->signed(['app_id' => '2021999999999999'])));
+    }
+
+    public function test_rejects_malformed_total_amount(): void
+    {
+        $this->assertFalse($this->plugin()->notify($this->signed(['total_amount' => 'abc'])));
+    }
+
+    public function test_yuan_to_cents(): void
+    {
+        $this->assertSame(1888, Plugin::yuanToCents('18.88'));
+        $this->assertSame(1000, Plugin::yuanToCents('10'));
+        $this->assertSame(10, Plugin::yuanToCents('0.1'));
+        $this->assertNull(Plugin::yuanToCents('-1.00'));
+        $this->assertNull(Plugin::yuanToCents('1.234'));
+        $this->assertNull(Plugin::yuanToCents(null));
     }
 
     public function test_rejects_tampered_params(): void

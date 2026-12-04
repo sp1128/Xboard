@@ -23,7 +23,7 @@ class PaymentController extends Controller
                 return $this->fail([422, 'verify error']);
             }
             HookManager::call('payment.notify.verified', $verify);
-            if (!$this->handle($verify['trade_no'], $verify['callback_no'])) {
+            if (!$this->handle($verify['trade_no'], $verify['callback_no'], $verify['amount'] ?? null)) {
                 return $this->fail([400, 'handle error']);
             }
             return (isset($verify['custom_result']) ? $verify['custom_result'] : 'success');
@@ -33,7 +33,10 @@ class PaymentController extends Controller
         }
     }
 
-    private function handle($tradeNo, $callbackNo)
+    /**
+     * @param int|null $paidAmount 网关回调里的实付金额（分），插件返回了才核对
+     */
+    private function handle($tradeNo, $callbackNo, $paidAmount = null)
     {
         $order = Order::where('trade_no', $tradeNo)->first();
         if (!$order) {
@@ -41,6 +44,16 @@ class PaymentController extends Controller
         }
         if ($order->status !== Order::STATUS_PENDING)
             return true;
+        // 核对实付金额：插件返回了金额时，不能少于订单原价
+        if ($paidAmount !== null && !OrderService::isExpectedPaidAmount($order, (int) $paidAmount)) {
+            Log::warning('支付回调金额与订单不符，拒绝开通', [
+                'trade_no' => $tradeNo,
+                'paid_amount' => $paidAmount,
+                'total_amount' => $order->total_amount,
+                'handling_amount' => $order->handling_amount,
+            ]);
+            return false;
+        }
         // 同一笔网关流水号只能开通一张订单：防止拿一笔已付的回调去重放开通别的订单
         $callbackNo = (string) $callbackNo;
         if ($callbackNo !== '' && Order::where('callback_no', $callbackNo)

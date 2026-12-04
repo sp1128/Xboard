@@ -38,6 +38,8 @@ class Kernel extends ConsoleKernel
         // reset
         $schedule->command('reset:traffic')->everyMinute()->onOneServer()->withoutOverlapping(10);
         $schedule->command('reset:log')->daily()->onOneServer();
+        // 智易收：异步通知不可靠，每 3 分钟主动查一次待支付订单
+        $schedule->command('zhiyishou:poll')->everyThreeMinutes()->onOneServer()->withoutOverlapping(10);
         // invite rewards: mark overdue unused rewards as expired
         $schedule->command('invite-reward:expire')->daily()->onOneServer();
         // send

@@ -22,6 +22,7 @@ class EpayNotifyTest extends TestCase
         $this->assertSame([
             'trade_no' => '2026120412345678',
             'callback_no' => 'EP20261204000001',
+            'amount' => 1000,
         ], $this->plugin()->notify($params));
     }
 
