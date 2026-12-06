@@ -112,22 +112,56 @@ class ServerService
         if (empty($groupIds)) {
             return collect();
         }
-        $users = User::toBase()
-            ->whereIn('group_id', $groupIds)
-            ->whereRaw('u + d < transfer_enable')
-            ->where(function ($query) {
-                $query->where('expired_at', '>=', time())
-                    ->orWhere('expired_at', NULL);
-            })
-            ->where('banned', 0)
-            ->select([
-                'id',
-                'uuid',
-                'speed_limit',
-                'device_limit'
-            ])
-            ->get();
+        $users = self::queryAvailableUsersByGroups($groupIds);
         return HookManager::filter('server.users.get', $users, $node);
+    }
+
+    /**
+     * 同一分组的多个节点会在同一分钟内各拉一次用户列表，查询结果相同，
+     * 这里按分组短暂缓存。用户经 Eloquent 修改（购买、封禁、改分组等）时
+     * UserObserver 会调用 flushAvailableUsersCache() 让缓存立即失效；
+     * 批量 SQL 更新不经过观察者，最多延迟 AVAILABLE_USERS_CACHE_TTL 秒生效。
+     */
+    public const AVAILABLE_USERS_CACHE_TTL = 30;
+
+    private static function queryAvailableUsersByGroups(array $groupIds): Collection
+    {
+        $groupIds = array_values(array_unique(array_map('intval', $groupIds)));
+        sort($groupIds);
+        $version = (int) Cache::get('AVAILABLE_USERS_VERSION', 0);
+        $key = 'AVAILABLE_USERS_' . $version . '_' . md5(implode(',', $groupIds));
+
+        $rows = Cache::remember($key, self::AVAILABLE_USERS_CACHE_TTL, function () use ($groupIds) {
+            return User::toBase()
+                ->whereIn('group_id', $groupIds)
+                ->whereRaw('u + d < transfer_enable')
+                ->where(function ($query) {
+                    $query->where('expired_at', '>=', time())
+                        ->orWhere('expired_at', NULL);
+                })
+                ->where('banned', 0)
+                ->select([
+                    'id',
+                    'uuid',
+                    'speed_limit',
+                    'device_limit'
+                ])
+                ->get()
+                ->map(fn ($row) => (array) $row)
+                ->all();
+        });
+
+        return collect($rows)->map(fn ($row) => (object) $row);
+    }
+
+    /**
+     * 让节点用户列表缓存失效（递增版本号，旧缓存自然过期）。
+     */
+    public static function flushAvailableUsersCache(): void
+    {
+        if (!Cache::add('AVAILABLE_USERS_VERSION', 1)) {
+            Cache::increment('AVAILABLE_USERS_VERSION');
+        }
     }
 
     // 获取路由规则

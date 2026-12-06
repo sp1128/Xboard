@@ -73,6 +73,8 @@ ENV ENABLE_WEB=true \
     ENABLE_CADDY=true
 
 EXPOSE 7001
+RUN chmod +x /usr/local/bin/xboard-healthcheck
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 CMD /usr/local/bin/xboard-healthcheck
 COPY .docker/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 ENTRYPOINT ["/entrypoint.sh"]

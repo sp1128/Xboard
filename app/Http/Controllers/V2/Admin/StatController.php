@@ -13,15 +13,27 @@ use App\Models\Ticket;
 use App\Models\User;
 use App\Services\StatisticalService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 
 class StatController extends Controller
 {
     private $service;
+    private const DASHBOARD_CACHE_TTL = 60;
+
     public function __construct(StatisticalService $service)
     {
         $this->service = $service;
     }
+    /**
+     * 仪表盘概览。每次打开要跑二十多条聚合查询，结果缓存 60 秒，
+     * 多个管理员同时打开或频繁刷新时不会反复扫描订单和统计表。
+     */
     public function getOverride(Request $request)
+    {
+        return Cache::remember('ADMIN_STAT_OVERRIDE', self::DASHBOARD_CACHE_TTL, fn () => $this->buildOverride());
+    }
+
+    private function buildOverride(): array
     {
         // 获取在线节点数
         $onlineNodes = Server::all()->filter(function ($server) {
@@ -256,6 +268,11 @@ class StatController extends Controller
      * Get comprehensive statistics data including income, users, and growth rates
      */
     public function getStats()
+    {
+        return Cache::remember('ADMIN_STAT_STATS', self::DASHBOARD_CACHE_TTL, fn () => $this->buildStats());
+    }
+
+    private function buildStats(): array
     {
         $currentMonthStart = strtotime(date('Y-m-01'));
         $lastMonthStart = strtotime('-1 month', $currentMonthStart);
