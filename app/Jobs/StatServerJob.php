@@ -59,10 +59,13 @@ class StatServerJob implements ShouldQueue
             $d += $traffic[1];
         }
 
+        // 统计记录和节点累计流量要么都写入、要么都不写，避免重试时重复累加其中一项。
         try {
-            $this->processServerStat($u, $d, $recordAt);
-            $this->updateServerTraffic($u, $d);
-        } catch (\Exception $e) {
+            DB::transaction(function () use ($u, $d, $recordAt) {
+                $this->processServerStat($u, $d, $recordAt);
+                $this->updateServerTraffic($u, $d);
+            }, 3);
+        } catch (\Throwable $e) {
             Log::error('StatServerJob failed for server ' . $this->server['id'] . ': ' . $e->getMessage());
             throw $e;
         }

@@ -51,13 +51,20 @@ class StatUserJob implements ShouldQueue
             ? strtotime(date('Y-m-01'))
             : strtotime(date('Y-m-d'));
 
-        foreach ($this->data as $uid => $v) {
-            try {
-                $this->processUserStat($uid, $v, $recordAt);
-            } catch (\Exception $e) {
-                Log::error('StatUserJob failed for user ' . $uid . ': ' . $e->getMessage());
-                throw $e;
-            }
+        // 按用户 ID 排序，多个任务同时写同一批用户时加锁顺序一致，减少死锁。
+        $data = $this->data;
+        ksort($data);
+
+        // 整批放在一个事务里：中途失败会整体回滚，队列重试时不会把已累加过的用户再加一遍。
+        try {
+            DB::transaction(function () use ($data, $recordAt) {
+                foreach ($data as $uid => $v) {
+                    $this->processUserStat((int) $uid, $v, $recordAt);
+                }
+            }, 3);
+        } catch (\Throwable $e) {
+            Log::error('StatUserJob failed for server ' . ($this->server['id'] ?? '?') . ': ' . $e->getMessage());
+            throw $e;
         }
     }
 

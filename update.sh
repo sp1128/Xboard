@@ -22,9 +22,11 @@ add_safe_directory "$repo_root"
 add_safe_directory "$repo_root/public/assets/admin"
 
 git fetch --all && git reset --hard origin/master && git pull origin master
-rm -rf composer.lock composer.phar
+# 按仓库里的 composer.lock 安装，保证线上依赖版本和经过审计、测试的版本一致。
+# 不要删除 lock 再 update：那样会装上未经验证的最新依赖。
+rm -rf composer.phar
 wget https://github.com/composer/composer/releases/latest/download/composer.phar -O composer.phar
-php composer.phar update -vvv
+php composer.phar install --no-dev --no-interaction --optimize-autoloader
 git submodule update --init --recursive --force
 php artisan xboard:update
 
