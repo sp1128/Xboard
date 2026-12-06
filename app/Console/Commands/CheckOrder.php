@@ -43,7 +43,15 @@ class CheckOrder extends Command
      */
     public function handle()
     {
-        Order::whereIn('status', [Order::STATUS_PENDING, Order::STATUS_PROCESSING])
+        // 待支付订单只有超过 2 小时才需要处理（取消），未超时的不必每分钟都丢进队列；
+        // 开通中的订单每次都派发。超时阈值与 OrderHandleJob 保持一致。
+        Order::where(function ($query) {
+            $query->where('status', Order::STATUS_PROCESSING)
+                ->orWhere(function ($query) {
+                    $query->where('status', Order::STATUS_PENDING)
+                        ->where('created_at', '<=', time() - OrderHandleJob::PENDING_TIMEOUT);
+                });
+        })
             ->orderBy('created_at', 'ASC')
             ->lazyById(200)
             ->each(function ($order) {

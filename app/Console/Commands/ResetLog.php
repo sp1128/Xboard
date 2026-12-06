@@ -15,7 +15,7 @@ class ResetLog extends Command
      *
      * @var string
      */
-    protected $signature = 'reset:log';
+    protected $signature = 'reset:log {--batch=5000 : 每批删除的行数}';
 
     /**
      * The console command description.
@@ -41,8 +41,35 @@ class ResetLog extends Command
      */
     public function handle()
     {
-        StatUser::where('record_at', '<', strtotime('-2 month', time()))->delete();
-        StatServer::where('record_at', '<', strtotime('-2 month', time()))->delete();
-        AdminAuditLog::where('created_at', '<', strtotime('-3 month', time()))->delete();
+        $batch = max(100, (int) $this->option('batch'));
+        $statBefore = strtotime('-2 month', time());
+
+        $deleted = [
+            'v2_stat_user' => $this->deleteInBatches(StatUser::where('record_at', '<', $statBefore), $batch),
+            'v2_stat_server' => $this->deleteInBatches(StatServer::where('record_at', '<', $statBefore), $batch),
+            'admin_audit_log' => $this->deleteInBatches(AdminAuditLog::where('created_at', '<', strtotime('-3 month', time())), $batch),
+        ];
+
+        foreach ($deleted as $table => $count) {
+            $this->info("{$table}: 删除 {$count} 行");
+        }
+    }
+
+    /**
+     * 分批删除，避免一条 DELETE 删除大量行时长时间锁表、撑大 undo 日志。
+     * 每批之间稍作停顿，让在线的流量上报写入有机会执行。
+     */
+    private function deleteInBatches($query, int $batch): int
+    {
+        $total = 0;
+        do {
+            $affected = (clone $query)->limit($batch)->delete();
+            $total += $affected;
+            if ($affected === $batch) {
+                usleep(100000);
+            }
+        } while ($affected === $batch);
+
+        return $total;
     }
 }

@@ -32,6 +32,72 @@ class InviteRewardService
     public const BYTES_PER_GB = 1073741824;
     public const MIN_PAID_AMOUNT = 1000; // 被邀请人首单实付门槛（分），不足 10 元不发奖励，防 0 元单和低价小号刷奖励
 
+    /*
+     * 以上常量是默认值。运营参数可在后台「邀请奖励管理」页修改，存在 v2_settings 里，
+     * 代码统一通过下面的 getter 读取，改参数不用再发版。
+     */
+    public const SETTING_MAX_HOLD = 'invite_reward_max_hold';
+    public const SETTING_VALID_DAYS = 'invite_reward_valid_days';
+    public const SETTING_MONTHLY_RESET_LIMIT = 'invite_reward_monthly_reset_limit';
+    public const SETTING_TOPUP_RATE = 'invite_reward_topup_rate';
+    public const SETTING_TOPUP_CAP_GB = 'invite_reward_topup_cap_gb';
+    public const SETTING_MIN_PAID_AMOUNT = 'invite_reward_min_paid_amount';
+    public const SETTING_TRIAL_PLAN_ID = 'trial_plan_id';
+
+    public static function maxHold(): int
+    {
+        return max(1, (int) admin_setting(self::SETTING_MAX_HOLD, self::MAX_HOLD));
+    }
+
+    public static function validDays(): int
+    {
+        return max(1, (int) admin_setting(self::SETTING_VALID_DAYS, self::VALID_DAYS));
+    }
+
+    public static function monthlyResetLimit(): int
+    {
+        return max(0, (int) admin_setting(self::SETTING_MONTHLY_RESET_LIMIT, self::MONTHLY_RESET_LIMIT));
+    }
+
+    public static function topupRate(): float
+    {
+        return min(1.0, max(0.0, (float) admin_setting(self::SETTING_TOPUP_RATE, self::TOPUP_RATE)));
+    }
+
+    public static function topupCapGb(): float
+    {
+        return max(0.0, (float) admin_setting(self::SETTING_TOPUP_CAP_GB, self::TOPUP_CAP_GB));
+    }
+
+    /** 首单实付门槛，单位：分 */
+    public static function minPaidAmount(): int
+    {
+        return max(0, (int) admin_setting(self::SETTING_MIN_PAID_AMOUNT, self::MIN_PAID_AMOUNT));
+    }
+
+    /** 体验包套餐 ID，0 表示没有体验包 */
+    public static function trialPlanId(): int
+    {
+        return max(0, (int) admin_setting(self::SETTING_TRIAL_PLAN_ID, self::TRIAL_PLAN_ID));
+    }
+
+    /**
+     * 当前生效的全部参数（后台设置页展示用）。
+     */
+    public static function currentSettings(): array
+    {
+        return [
+            'max_hold' => self::maxHold(),
+            'valid_days' => self::validDays(),
+            'monthly_reset_limit' => self::monthlyResetLimit(),
+            'topup_rate_percent' => round(self::topupRate() * 100, 2),
+            'topup_cap_gb' => self::topupCapGb(),
+            'min_paid_amount_yuan' => round(self::minPaidAmount() / 100, 2),
+            'trial_plan_id' => self::trialPlanId(),
+            'fixed_credential_excluded_plan_ids' => ServerService::fixedCredentialExcludedPlanIds(),
+        ];
+    }
+
     /**
      * 订单完成时给邀请人发奖励。返回新建的奖励，条件不满足返回 null。
      * 本方法内部消化所有异常（调用方也包了 try/catch，双保险）。
@@ -57,14 +123,14 @@ class InviteRewardService
             return null;
         }
         // 体验包不触发；流量重置包订单不是套餐购买，也不触发
-        if ((int) $order->plan_id === self::TRIAL_PLAN_ID) {
+        if ((int) $order->plan_id === self::trialPlanId()) {
             return null;
         }
         if ($order->period === Plan::PERIOD_RESET_TRAFFIC) {
             return null;
         }
         // 实付金额门槛：0 元单、低价单不触发
-        if ((int) $order->total_amount < self::MIN_PAID_AMOUNT) {
+        if ((int) $order->total_amount < self::minPaidAmount()) {
             return null;
         }
 
@@ -85,7 +151,7 @@ class InviteRewardService
         // 只认被邀请人的首单：已完成、非体验包、非重置包订单仅此一单
         $completedCount = Order::where('user_id', $invitee->id)
             ->where('status', Order::STATUS_COMPLETED)
-            ->where('plan_id', '!=', self::TRIAL_PLAN_ID)
+            ->where('plan_id', '!=', self::trialPlanId())
             ->where('period', '!=', Plan::PERIOD_RESET_TRAFFIC)
             ->count();
         if ($completedCount !== 1) {
@@ -109,12 +175,12 @@ class InviteRewardService
             $amount = 0;
         }
 
-        // 持有上限：该种未使用奖励已满 3 个就不再发
+        // 持有上限：该种未使用奖励已满 maxHold() 个就不再发
         $holding = InviteReward::where('user_id', $inviter->id)
             ->where('type', $type)
             ->where('status', InviteReward::STATUS_UNUSED)
             ->count();
-        if ($holding >= self::MAX_HOLD) {
+        if ($holding >= self::maxHold()) {
             Log::info('邀请奖励未发放：邀请人持有已达上限', [
                 'inviter_id' => $inviter->id,
                 'invitee_id' => $invitee->id,
@@ -134,7 +200,7 @@ class InviteRewardService
                 'status' => InviteReward::STATUS_UNUSED,
                 'created_at' => $now,
                 'updated_at' => $now,
-                'expires_at' => $now + self::VALID_DAYS * 86400,
+                'expires_at' => $now + self::validDays() * 86400,
                 'used_at' => null,
             ]);
         } catch (QueryException $e) {
@@ -154,7 +220,7 @@ class InviteRewardService
     {
         $plan = Plan::find($order->plan_id);
         $gb = $plan ? (float) $plan->transfer_enable : 0;
-        $gb = min($gb * self::TOPUP_RATE, self::TOPUP_CAP_GB);
+        $gb = min($gb * self::topupRate(), self::topupCapGb());
         return (int) ($gb * self::BYTES_PER_GB);
     }
 
@@ -219,7 +285,8 @@ class InviteRewardService
                 'reset_count' => $unusedReset->count(),
                 'reset_nearest_expires_at' => $unusedReset->first()?->expires_at,
                 'reset_used_this_month' => $this->monthlyResetUsedCount($user),
-                'reset_monthly_limit' => self::MONTHLY_RESET_LIMIT,
+                'reset_monthly_limit' => self::monthlyResetLimit(),
+                'valid_days' => self::validDays(),
                 'topup_count' => $unusedTopup->count(),
                 'topup_total_amount' => (int) $unusedTopup->sum('amount'),
                 'topup_nearest_expires_at' => $unusedTopup->first()?->expires_at,
@@ -283,8 +350,8 @@ class InviteRewardService
             if ($reward->expires_at <= time()) {
                 throw new ApiException('该重置卡已过期');
             }
-            if ($this->monthlyResetUsedCount($freshUser) >= self::MONTHLY_RESET_LIMIT) {
-                throw new ApiException('本月已使用过重置卡，每月最多使用 1 张');
+            if ($this->monthlyResetUsedCount($freshUser) >= self::monthlyResetLimit()) {
+                throw new ApiException('本月重置卡使用次数已达上限，每月最多使用 ' . self::monthlyResetLimit() . ' 张');
             }
 
             // 仅限月付套餐（group_id=1）有效期内
