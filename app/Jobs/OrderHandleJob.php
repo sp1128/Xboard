@@ -16,6 +16,9 @@ class OrderHandleJob implements ShouldQueue
     protected $order;
     protected $tradeNo;
 
+    /** 待支付订单超过该秒数自动取消 */
+    public const PENDING_TIMEOUT = 7200;
+
     public $tries = 3;
     public $timeout = 5;
     /**
@@ -42,7 +45,7 @@ class OrderHandleJob implements ShouldQueue
         switch ($order->status) {
             // cancel
             case Order::STATUS_PENDING:
-                if ($order->created_at <= (time() - 3600 * 2)) {
+                if ($order->created_at <= (time() - self::PENDING_TIMEOUT)) {
                     $orderService->cancel();
                 }
                 break;

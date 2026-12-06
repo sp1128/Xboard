@@ -57,6 +57,23 @@ class ServerService
      * 固定凭证一旦下发就无法按用户吊销，用户到期后仍能继续用，所以体验包用户不给。
      */
     public const FIXED_CREDENTIAL_EXCLUDED_PLAN_IDS = [1];
+    public const SETTING_FIXED_CREDENTIAL_EXCLUDED_PLAN_IDS = 'fixed_credential_excluded_plan_ids';
+
+    /**
+     * 当前生效的排除套餐 ID。后台「邀请奖励管理」页可修改（逗号分隔存库），
+     * 未设置时用上面的默认值。
+     *
+     * @return int[]
+     */
+    public static function fixedCredentialExcludedPlanIds(): array
+    {
+        $raw = admin_setting(self::SETTING_FIXED_CREDENTIAL_EXCLUDED_PLAN_IDS);
+        if ($raw === null) {
+            return self::FIXED_CREDENTIAL_EXCLUDED_PLAN_IDS;
+        }
+        $ids = is_array($raw) ? $raw : explode(',', (string) $raw);
+        return array_values(array_filter(array_map('intval', $ids), fn ($id) => $id > 0));
+    }
 
     /**
      * 节点是否配置了固定凭证（protocol_settings.fixed_uuid / fixed_password）。
@@ -80,7 +97,7 @@ class ServerService
             ->get()
             ->append(['last_check_at', 'last_push_at', 'online', 'is_online', 'available_status', 'cache_key', 'server_key']);
 
-        if (in_array((int) $user->plan_id, self::FIXED_CREDENTIAL_EXCLUDED_PLAN_IDS, true)) {
+        if (in_array((int) $user->plan_id, self::fixedCredentialExcludedPlanIds(), true)) {
             $servers = $servers->reject(fn(Server $server) => self::hasFixedCredential($server))->values();
         }
 

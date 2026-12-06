@@ -80,13 +80,32 @@
           </select>
         </div>
         <div class="field" id="g-amount-wrap" style="display:none">
-          <label>加油包额度（GB，上限 100）</label>
+          <label>加油包额度（GB，上限 <span class="cfg-cap">100</span>）</label>
           <input id="g-amount" type="number" min="1" max="100" step="1" value="10" style="width:140px" />
         </div>
         <button class="btn-gold" id="g-btn">发放</button>
       </div>
       <div class="msg" id="g-msg"></div>
-      <div class="muted" style="font-size:12px;margin-top:6px">手动发放有效期 30 天；每人每种未使用奖励最多持有 3 个；加油包额度在下次购买/续费时会被系统清掉（与自动发放一致）。</div>
+      <div class="muted" style="font-size:12px;margin-top:6px">手动发放有效期 <span class="cfg-days">30</span> 天；每人每种未使用奖励最多持有 <span class="cfg-hold">3</span> 个；加油包额度在下次购买/续费时会被系统清掉（与自动发放一致）。</div>
+    </div>
+
+    <div class="panel">
+      <h2>奖励规则设置</h2>
+      <div class="row">
+        <div class="field"><label>每种奖励最多持有（个）</label><input id="c-max_hold" type="number" min="1" step="1" style="width:150px" /></div>
+        <div class="field"><label>奖励有效期（天）</label><input id="c-valid_days" type="number" min="1" step="1" style="width:150px" /></div>
+        <div class="field"><label>每月最多用重置卡（张）</label><input id="c-monthly_reset_limit" type="number" min="0" step="1" style="width:150px" /></div>
+        <div class="field"><label>加油包比例（% 套餐流量）</label><input id="c-topup_rate_percent" type="number" min="0" max="100" step="0.1" style="width:150px" /></div>
+        <div class="field"><label>加油包上限（GB）</label><input id="c-topup_cap_gb" type="number" min="0" step="1" style="width:150px" /></div>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <div class="field"><label>被邀请人首单实付门槛（元）</label><input id="c-min_paid_amount_yuan" type="number" min="0" step="0.01" style="width:180px" /></div>
+        <div class="field"><label>体验包套餐 ID（0 = 无）</label><input id="c-trial_plan_id" type="number" min="0" step="1" style="width:180px" /></div>
+        <div class="field" style="flex:1;min-width:220px"><label>不下发固定凭证节点的套餐 ID（逗号分隔，可留空）</label><input id="c-fixed_credential_excluded_plan_ids" type="text" placeholder="例如 1,5" /></div>
+        <button class="btn-gold" id="c-btn">保存</button>
+      </div>
+      <div class="msg" id="c-msg"></div>
+      <div class="muted" style="font-size:12px;margin-top:6px">体验包订单不触发邀请奖励。修改后立即生效，只影响之后发放和使用的奖励，已发放的奖励到期日不变。</div>
     </div>
 
     <div class="panel">
@@ -296,12 +315,57 @@
     }).finally(function () { btn.disabled = false; });
   });
 
+  var CFG_FIELDS = ['max_hold', 'valid_days', 'monthly_reset_limit', 'topup_rate_percent', 'topup_cap_gb', 'min_paid_amount_yuan', 'trial_plan_id'];
+
+  function applyConfig(d) {
+    CFG_FIELDS.forEach(function (k) {
+      if (d[k] != null) document.getElementById('c-' + k).value = d[k];
+    });
+    document.getElementById('c-fixed_credential_excluded_plan_ids').value = (d.fixed_credential_excluded_plan_ids || []).join(',');
+    var setText = function (cls, v) {
+      Array.prototype.forEach.call(document.querySelectorAll('.' + cls), function (el) { el.textContent = v; });
+    };
+    setText('cfg-cap', d.topup_cap_gb);
+    setText('cfg-days', d.valid_days);
+    setText('cfg-hold', d.max_hold);
+    document.getElementById('g-amount').max = d.topup_cap_gb;
+  }
+
+  function loadConfig() {
+    api('/config').then(function (json) { applyConfig(json.data || {}); }).catch(function (err) {
+      var msg = document.getElementById('c-msg');
+      msg.textContent = '设置加载失败：' + err.message;
+      msg.className = 'msg err';
+    });
+  }
+
+  document.getElementById('c-btn').addEventListener('click', function () {
+    var btn = this;
+    var msg = document.getElementById('c-msg');
+    var body = {};
+    CFG_FIELDS.forEach(function (k) { body[k] = parseFloat(document.getElementById('c-' + k).value); });
+    body.fixed_credential_excluded_plan_ids = document.getElementById('c-fixed_credential_excluded_plan_ids').value
+      .split(/[,，\s]+/).map(function (v) { return parseInt(v, 10); }).filter(function (v) { return v > 0; });
+    btn.disabled = true;
+    msg.textContent = '保存中…';
+    msg.className = 'msg';
+    api('/config', 'POST', body).then(function (json) {
+      applyConfig(json.data || {});
+      msg.textContent = json.message || '保存成功';
+      msg.className = 'msg ok';
+    }).catch(function (err) {
+      msg.textContent = '保存失败：' + err.message;
+      msg.className = 'msg err';
+    }).finally(function () { btn.disabled = false; });
+  });
+
   document.getElementById('f-btn').addEventListener('click', function () { loadList(1); });
   document.getElementById('prev-btn').addEventListener('click', function () { if (currentPage > 1) loadList(currentPage - 1); });
   document.getElementById('next-btn').addEventListener('click', function () { if (currentPage < lastPage) loadList(currentPage + 1); });
 
   loadStats();
   loadList(1);
+  loadConfig();
 })();
 </script>
 </body>

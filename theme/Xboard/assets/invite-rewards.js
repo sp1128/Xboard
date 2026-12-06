@@ -195,7 +195,7 @@
       (list.length
         ? '<table><thead><tr><th>类型</th><th>额度</th><th>来自邀请</th><th>状态</th><th>到期日</th><th>使用日</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table>'
         : '<div class="ir-empty">暂无奖励记录。邀请好友注册并购买套餐（体验包除外）即可获得奖励。</div>') +
-      '<div class="ir-note">重置卡：月付套餐有效期内使用，流量清零，每月限用 1 张，30 天有效。加油包：任意有效套餐下使用，直接增加套餐流量，30 天有效。</div>';
+      '<div class="ir-note">重置卡：月付套餐有效期内使用，流量清零，每月限用 ' + (s.reset_monthly_limit != null ? s.reset_monthly_limit : 1) + ' 张，' + (s.valid_days || 30) + ' 天有效。加油包：任意有效套餐下使用，直接增加套餐流量，' + (s.valid_days || 30) + ' 天有效。</div>';
 
     applyTheme(el);
 

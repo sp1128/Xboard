@@ -303,6 +303,8 @@ class AdminRoute
                 $router->get('/stats', [InviteRewardController::class, 'stats']);
                 $router->post('/grant', [InviteRewardController::class, 'grant']);
                 $router->post('/void', [InviteRewardController::class, 'void']);
+                $router->get('/config', [InviteRewardController::class, 'getConfig']);
+                $router->post('/config', [InviteRewardController::class, 'saveConfig']);
             });
         });
 

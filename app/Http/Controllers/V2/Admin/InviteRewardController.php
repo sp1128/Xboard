@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\InviteReward;
 use App\Models\User;
 use App\Services\InviteRewardService;
+use App\Services\ServerService;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 
@@ -112,7 +113,7 @@ class InviteRewardController extends Controller
             'user_id' => 'nullable|integer|exists:v2_user,id',
             'user_email' => 'nullable|string',
             'type' => 'required|string|in:reset,topup',
-            'amount_gb' => 'nullable|numeric|min:0|max:100',
+            'amount_gb' => 'nullable|numeric|min:0|max:' . max(1, InviteRewardService::topupCapGb()),
         ]);
 
         $user = null;
@@ -139,8 +140,8 @@ class InviteRewardController extends Controller
             ->where('type', $type)
             ->where('status', InviteReward::STATUS_UNUSED)
             ->count();
-        if ($holding >= InviteRewardService::MAX_HOLD) {
-            return response()->json(['message' => '该用户此种奖励未使用已达 3 个上限'], 400);
+        if ($holding >= InviteRewardService::maxHold()) {
+            return response()->json(['message' => '该用户此种奖励未使用已达 ' . InviteRewardService::maxHold() . ' 个上限'], 400);
         }
 
         $now = time();
@@ -153,7 +154,7 @@ class InviteRewardController extends Controller
             'status' => InviteReward::STATUS_UNUSED,
             'created_at' => $now,
             'updated_at' => $now,
-            'expires_at' => $now + InviteRewardService::VALID_DAYS * 86400,
+            'expires_at' => $now + InviteRewardService::validDays() * 86400,
             'used_at' => null,
         ]);
 
@@ -161,6 +162,49 @@ class InviteRewardController extends Controller
             'message' => '发放成功',
             'data' => ['id' => $reward->id],
         ]);
+    }
+
+    /**
+     * 读取邀请奖励与体验包相关的运营参数（当前生效值）。
+     */
+    public function getConfig(): JsonResponse
+    {
+        return response()->json(['data' => InviteRewardService::currentSettings()]);
+    }
+
+    /**
+     * 保存运营参数。金额按元、比例按百分比提交，存库时换算。
+     */
+    public function saveConfig(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'max_hold' => 'required|integer|min:1|max:100',
+            'valid_days' => 'required|integer|min:1|max:3650',
+            'monthly_reset_limit' => 'required|integer|min:0|max:31',
+            'topup_rate_percent' => 'required|numeric|min:0|max:100',
+            'topup_cap_gb' => 'required|numeric|min:0|max:100000',
+            'min_paid_amount_yuan' => 'required|numeric|min:0|max:1000000',
+            'trial_plan_id' => 'required|integer|min:0',
+            'fixed_credential_excluded_plan_ids' => 'present|array',
+            'fixed_credential_excluded_plan_ids.*' => 'integer|min:1',
+        ]);
+
+        $excluded = array_values(array_unique(array_map('intval', $data['fixed_credential_excluded_plan_ids'])));
+        sort($excluded);
+
+        admin_setting([
+            InviteRewardService::SETTING_MAX_HOLD => (int) $data['max_hold'],
+            InviteRewardService::SETTING_VALID_DAYS => (int) $data['valid_days'],
+            InviteRewardService::SETTING_MONTHLY_RESET_LIMIT => (int) $data['monthly_reset_limit'],
+            InviteRewardService::SETTING_TOPUP_RATE => round((float) $data['topup_rate_percent'] / 100, 4),
+            InviteRewardService::SETTING_TOPUP_CAP_GB => (float) $data['topup_cap_gb'],
+            InviteRewardService::SETTING_MIN_PAID_AMOUNT => (int) round((float) $data['min_paid_amount_yuan'] * 100),
+            InviteRewardService::SETTING_TRIAL_PLAN_ID => (int) $data['trial_plan_id'],
+            // 清空时存 '0'，与「未设置（用默认值）」区分
+            ServerService::SETTING_FIXED_CREDENTIAL_EXCLUDED_PLAN_IDS => $excluded ? implode(',', $excluded) : '0',
+        ]);
+
+        return response()->json(['message' => '保存成功', 'data' => InviteRewardService::currentSettings()]);
     }
 
     /**
