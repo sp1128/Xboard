@@ -792,6 +792,7 @@
     var html =
       '<div style="font-size:17px;font-weight:700;margin-bottom:6px">' + esc(n.title) + '</div>' +
       '<div class="sl-muted" style="font-size:12px;margin-bottom:14px">' + fmtDate(n.updated_at || n.created_at, true) + '</div>' +
+      (n.img_url ? '<img src="' + esc(n.img_url) + '" alt="" style="max-width:100%;border-radius:12px;margin-bottom:14px;display:block">' : '') +
       '<div class="sl-prose">' + sanitizeHtml(n.content || '') + '</div>';
     openSheet('系统公告', html);
   }
@@ -1508,20 +1509,23 @@
     }
 
     var inviteStat = (state.invite && Array.isArray(state.invite.stat)) ? state.invite.stat : null;
-    var notice = state.notices && state.notices[0];
+    var notices = Array.isArray(state.notices) ? state.notices : [];
     var servers = Array.isArray(state.servers) ? state.servers.slice(0, 4) : [];
 
     return (
       '<div class="sl-stack-col">' +
-        (notice ?
-          '<div class="ios-card ios-card-pad ios-row-clickable" data-action="open-notice" style="display:flex;align-items:center;gap:14px;cursor:pointer">' +
-            '<div class="ios-badge-icon" style="width:40px;height:40px;border-radius:12px;background:linear-gradient(135deg,var(--ios-accent),var(--ios-indigo))">📢</div>' +
+        (notices.map(function (notice, idx) {
+          return '<div class="ios-card ios-card-pad ios-row-clickable" data-action="open-notice" data-index="' + idx + '" style="display:flex;align-items:center;gap:14px;cursor:pointer">' +
+            (notice.img_url ?
+              '<img src="' + esc(notice.img_url) + '" alt="" style="width:40px;height:40px;border-radius:12px;object-fit:cover;flex:none">' :
+              '<div class="ios-badge-icon" style="width:40px;height:40px;border-radius:12px;background:linear-gradient(135deg,var(--ios-accent),var(--ios-indigo))">📢</div>') +
             '<div style="flex:1;min-width:0">' +
               '<div style="font-size:14px;font-weight:700">' + esc(notice.title) + '</div>' +
               '<div class="sl-muted sl-notice-summary">' + esc(plainText(notice.content)) + '</div>' +
             '</div>' +
             '<span class="ios-btn ios-btn-tinted ios-btn-sm">查看</span>' +
-          '</div>' : '') +
+          '</div>';
+        }).join('')) +
 
         '<div class="sl-bento">' +
           // Apple Wallet Subscription Card
@@ -2291,7 +2295,10 @@
       });
     });
     document.querySelectorAll('[data-action="open-notice"]').forEach(function (el) {
-      el.addEventListener('click', function () { openNoticeSheet(0); });
+      el.addEventListener('click', function () {
+        var idx = parseInt(el.getAttribute('data-index') || '0', 10);
+        openNoticeSheet(isNaN(idx) ? 0 : idx);
+      });
     });
     document.querySelectorAll('[data-copy]').forEach(function (el) {
       el.addEventListener('click', function () { copyText(el.getAttribute('data-copy')); });
