@@ -80,6 +80,7 @@
     loadingRoute: false,
     pollTimer: null,
     noticeCarouselTimer: null,
+    noticeCarouselRestart: null,
     sheetOpen: false
   };
 
@@ -515,6 +516,10 @@
     state.sheetOpen = false;
     var el = document.getElementById('sl-sheet-backdrop');
     if (el) el.remove();
+    // 关弹窗后把轮播自动切换的倒计时重打满 4.5s：自动切换的 interval 相位是绑定时定的，
+    // 弹窗打开期间 tick 只是被跳过、相位照走，关弹窗后下一个 tick 可能马上就到，
+    // 在用户点箭头之前先把幻灯片拨走一次，用户那一下就看起来像没反应（时好时坏）。
+    if (el && state.noticeCarouselRestart) state.noticeCarouselRestart();
   }
 
   /* -------------------- API Client -------------------- */
@@ -2197,6 +2202,7 @@
     if (!root) return;
     // 仪表盘轮播的自动切换计时器随 DOM 一起销毁，重渲染前先清掉，避免泄漏/多计时器叠加
     if (state.noticeCarouselTimer) { clearInterval(state.noticeCarouselTimer); state.noticeCarouselTimer = null; }
+    state.noticeCarouselRestart = null;
     document.body.classList.add('sl-ios-body');
 
     if (isAuthRoute(state.route)) {
@@ -2301,6 +2307,7 @@
   // render() 重渲染前会先清掉，避免旧计时器继续跑。
   function bindNoticeCarousel() {
     if (state.noticeCarouselTimer) { clearInterval(state.noticeCarouselTimer); state.noticeCarouselTimer = null; }
+    state.noticeCarouselRestart = null;
     var carousel = document.getElementById('sl-notice-carousel');
     if (!carousel) return;
     var track = document.getElementById('sl-notice-track');
@@ -2313,10 +2320,13 @@
     var startX = null;
     var lastNavAt = 0;
     // 过渡锁：0.4s 滑动过渡没走完时再点导航会把幻灯片拨回去，2 条公告时两次连点净效果为零，
-    // 看起来像“点击没反应”。450ms 内的重复用户导航（箭头/圆点/滑动）只认第一次；自动切换不受锁影响。
+    // 看起来像“点击没反应”。上一轮锁 450ms 只拦住了真机上间隔 <450ms 的连点；
+    // 实测浏览器自动化/真人快速连点的两次点击事件间隔常在 600~900ms 以上（各档 sleep 600/900ms
+    // 对应事件间隔 631/922ms），450ms 的锁按设计就放行了第二下。窗口放宽到 1000ms，
+    // 覆盖这个区间；有意慢点（>1s）仍能连续导航。自动切换不受锁影响。
     function guardNav() {
       var now = Date.now();
-      if (now - lastNavAt < 450) return false;
+      if (now - lastNavAt < 1000) return false;
       lastNavAt = now;
       return true;
     }
@@ -2329,6 +2339,9 @@
       if (state.noticeCarouselTimer) clearInterval(state.noticeCarouselTimer);
       state.noticeCarouselTimer = setInterval(function () { if (!paused && !state.sheetOpen) show(idx + 1); }, 4500);
     }
+    // 关弹窗时由 closeSheet() 调这个重打满 4.5s 倒计时，避免旧 interval 的相位在关弹窗后
+    // 马上 tick 一次、抢在用户点箭头之前把幻灯片拨走。
+    state.noticeCarouselRestart = start;
     carousel.querySelectorAll('[data-carousel-nav]').forEach(function (btn) {
       btn.addEventListener('click', function (e) {
         e.stopPropagation();
