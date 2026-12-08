@@ -293,31 +293,39 @@ class MailService
             $dbTemplate = ($cached === 'none') ? null : $cached;
         }
 
+        // 主通道（当前为 Resend SMTP，见 .env MAIL_HOST）失败时自动切到 Mailjet 备用通道。
+        // 注意：Mailjet 免费版目前临时限制 50 封/小时；主通道长期不可用时备用通道也会触顶，
+        // 届时须先恢复主通道或联系 Mailjet 提额，不要无限制重试。
+        $channel = 'resend';
+        $primaryMailConfig = config('mail');
         try {
-            if ($dbTemplate) {
-                $renderVars = self::buildSafeVars($templateValue);
-                $renderedSubject = self::renderPlaceholders($dbTemplate->subject, $renderVars);
-                $renderedContent = self::renderPlaceholders($dbTemplate->content, $renderVars);
-                $subject = $renderedSubject ?: $subject;
-
-                Mail::html($renderedContent, function ($message) use ($email, $subject) {
-                    $message->to($email)->subject($subject);
-                });
-                $params['template_name'] = 'db:' . $templateName;
-            } else {
-                $params['template_name'] = 'mail.default.' . $templateName;
-                Mail::send(
-                    $params['template_name'],
-                    $params['template_value'],
-                    function ($message) use ($email, $subject) {
-                        $message->to($email)->subject($subject);
-                    }
-                );
-            }
+            $subject = self::deliver($dbTemplate, $params, $email, $subject, $templateName, $templateValue);
             $error = null;
         } catch (\Exception $e) {
             Log::error($e);
             $error = $e->getMessage();
+            if (self::mailjetConfigured()) {
+                try {
+                    self::applyMailjetConfig();
+                    // Mailer 实例已按主通道配置缓存，必须 purge 后重建，否则重试仍走旧传输。
+                    Mail::purge();
+                    $subject = self::deliver($dbTemplate, $params, $email, $subject, $templateName, $templateValue);
+                    $channel = 'mailjet';
+                    $error = null;
+                    Log::warning('mail failover: primary channel failed, sent via Mailjet', [
+                        'email' => $email,
+                        'template_name' => $templateName,
+                        'primary_error' => $e->getMessage(),
+                    ]);
+                } catch (\Exception $e2) {
+                    Log::error($e2);
+                    $error = $e->getMessage() . ' | mailjet failover failed: ' . $e2->getMessage();
+                } finally {
+                    // 恢复主通道配置并 purge，让同一 Octane worker 里的下一封邮件重新走主通道。
+                    Config::set('mail', $primaryMailConfig);
+                    Mail::purge();
+                }
+            }
         }
         $log = [
             'email' => $params['email'],
@@ -327,7 +335,60 @@ class MailService
             'config' => config('mail')
         ];
         MailLog::create($log);
+        // channel 只返回给调用方，不写入 v2_mail_log（该表没有 channel 列）。
+        $log['channel'] = $channel;
         return $log;
+    }
+
+    /**
+     * 实际投递一次（主通道或备用通道都走这里）。返回最终主题（DB 模板可能改写主题）。
+     */
+    private static function deliver($dbTemplate, array &$params, string $email, string $subject, string $templateName, mixed $templateValue): string
+    {
+        if ($dbTemplate) {
+            $renderVars = self::buildSafeVars(is_array($templateValue) ? $templateValue : []);
+            $renderedSubject = self::renderPlaceholders($dbTemplate->subject, $renderVars);
+            $renderedContent = self::renderPlaceholders($dbTemplate->content, $renderVars);
+            $subject = $renderedSubject ?: $subject;
+
+            Mail::html($renderedContent, function ($message) use ($email, $subject) {
+                $message->to($email)->subject($subject);
+            });
+            $params['template_name'] = 'db:' . $templateName;
+        } else {
+            $params['template_name'] = 'mail.default.' . $templateName;
+            Mail::send(
+                $params['template_name'],
+                $params['template_value'],
+                function ($message) use ($email, $subject) {
+                    $message->to($email)->subject($subject);
+                }
+            );
+        }
+        return $subject;
+    }
+
+    /**
+     * 是否配置了 Mailjet 备用通道（MAILJET_API_KEY / MAILJET_SECRET_KEY）。
+     * 凭证在 config/services.php（mailjet）里读，不放 config/mail.php，
+     * 避免随 mail 配置写进 v2_mail_log。
+     */
+    public static function mailjetConfigured(): bool
+    {
+        return (bool) config('services.mailjet.key') && (bool) config('services.mailjet.secret');
+    }
+
+    /**
+     * 把运行时发信配置切到 Mailjet SMTP（in-v3.mailjet.com:587，TLS）。
+     * 发件人保持与主通道一致（support@mail.sp1128.top）。
+     */
+    private static function applyMailjetConfig(): void
+    {
+        Config::set('mail.host', 'in-v3.mailjet.com');
+        Config::set('mail.port', 587);
+        Config::set('mail.encryption', 'tls');
+        Config::set('mail.username', config('services.mailjet.key'));
+        Config::set('mail.password', config('services.mailjet.secret'));
     }
 
     /**
