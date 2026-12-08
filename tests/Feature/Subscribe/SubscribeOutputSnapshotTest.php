@@ -86,6 +86,8 @@ class SubscribeOutputSnapshotTest extends TestCase
     /**
      * 「距离下次重置剩余 N 天」随当前日期变化，比较前替换成占位符。
      * 部分客户端的订阅是整体 base64 编码的，先解码再替换。
+     * singbox / shadowsocks 输出是 JSON，中文是 \uXXXX 转义的，
+     * 字面 UTF-8 规则匹配不到，须单独处理转义形式，否则天数一变就挂。
      */
     private function normalize(string $content): string
     {
@@ -95,6 +97,7 @@ class SubscribeOutputSnapshotTest extends TestCase
 
         $text = preg_replace('/(距离下次重置剩余：)\d+( 天)/u', '$1N$2', $text);
         $text = preg_replace('/(%E8%B7%9D%E7%A6%BB%E4%B8%8B%E6%AC%A1%E9%87%8D%E7%BD%AE%E5%89%A9%E4%BD%99%EF%BC%9A)\d+/', '$1N', $text);
+        $text = preg_replace('/(\\\\u8ddd\\\\u79bb\\\\u4e0b\\\\u6b21\\\\u91cd\\\\u7f6e\\\\u5269\\\\u4f59\\\\uff1a)\d+( \\\\u5929)/', '$1N$2', $text);
 
         return $text;
     }
