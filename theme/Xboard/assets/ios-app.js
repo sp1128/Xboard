@@ -79,7 +79,8 @@
     selectedNotice: 0,
     loadingRoute: false,
     pollTimer: null,
-    noticeCarouselTimer: null
+    noticeCarouselTimer: null,
+    sheetOpen: false
   };
 
   /* -------------------- Utilities -------------------- */
@@ -485,6 +486,7 @@
   function openSheet(title, bodyHtml, onMount, opts) {
     opts = opts || {};
     closeSheet();
+    state.sheetOpen = true;
     var backdrop = document.createElement('div');
     backdrop.id = 'sl-sheet-backdrop';
     backdrop.className = 'ios-sheet-backdrop';
@@ -510,6 +512,7 @@
     if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
     window.removeEventListener('keydown', onSheetKeydown);
     document.body.classList.remove('sl-sheet-open');
+    state.sheetOpen = false;
     var el = document.getElementById('sl-sheet-backdrop');
     if (el) el.remove();
   }
@@ -2308,6 +2311,15 @@
     var paused = false;
     var swiped = false;
     var startX = null;
+    var lastNavAt = 0;
+    // 过渡锁：0.4s 滑动过渡没走完时再点导航会把幻灯片拨回去，2 条公告时两次连点净效果为零，
+    // 看起来像“点击没反应”。450ms 内的重复用户导航（箭头/圆点/滑动）只认第一次；自动切换不受锁影响。
+    function guardNav() {
+      var now = Date.now();
+      if (now - lastNavAt < 450) return false;
+      lastNavAt = now;
+      return true;
+    }
     function show(i) {
       idx = ((i % total) + total) % total;
       track.style.transform = 'translateX(-' + (idx * 100) + '%)';
@@ -2315,11 +2327,12 @@
     }
     function start() {
       if (state.noticeCarouselTimer) clearInterval(state.noticeCarouselTimer);
-      state.noticeCarouselTimer = setInterval(function () { if (!paused) show(idx + 1); }, 4500);
+      state.noticeCarouselTimer = setInterval(function () { if (!paused && !state.sheetOpen) show(idx + 1); }, 4500);
     }
     carousel.querySelectorAll('[data-carousel-nav]').forEach(function (btn) {
       btn.addEventListener('click', function (e) {
         e.stopPropagation();
+        if (!guardNav()) return;
         show(idx + Number(btn.getAttribute('data-carousel-nav')));
         start();
       });
@@ -2327,6 +2340,7 @@
     dots.forEach(function (d) {
       d.addEventListener('click', function (e) {
         e.stopPropagation();
+        if (!guardNav()) return;
         show(Number(d.getAttribute('data-carousel-dot')));
         start();
       });
@@ -2343,7 +2357,10 @@
       if (startX == null) return;
       var dx = e.changedTouches[0].clientX - startX;
       startX = null;
-      if (Math.abs(dx) > 40) { swiped = true; show(idx + (dx < 0 ? 1 : -1)); start(); }
+      if (Math.abs(dx) > 40) {
+        swiped = true;
+        if (guardNav()) { show(idx + (dx < 0 ? 1 : -1)); start(); }
+      }
     }, { passive: true });
     // 滑动后浏览器可能补发一次 click（会误打开公告详情），捕获阶段拦掉；
     // 若浏览器没补发 click，swiped 会在下一次 touchstart 时复位，不会吞掉正常点按。
