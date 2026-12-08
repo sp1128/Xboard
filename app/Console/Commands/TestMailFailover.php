@@ -14,7 +14,7 @@ class TestMailFailover extends Command
 *
 * @var string
 */
-protected $signature = 'mail:test-failover {--to=s2221206747@gmail.com: 收件人（只发给用户本人）} {--primary: 只测主通道，不模拟故障}';
+protected $signature = 'mail:test-failover {--to=s2221206747@gmail.com : 收件人} {--primary : 只测主通道}';
 
 /**
 * The console command description.
