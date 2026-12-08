@@ -78,7 +78,8 @@
     knowledgeSearch: '',
     selectedNotice: 0,
     loadingRoute: false,
-    pollTimer: null
+    pollTimer: null,
+    noticeCarouselTimer: null
   };
 
   /* -------------------- Utilities -------------------- */
@@ -1512,20 +1513,40 @@
     var notices = Array.isArray(state.notices) ? state.notices : [];
     var servers = Array.isArray(state.servers) ? state.servers.slice(0, 4) : [];
 
+    var noticeCard = function (notice, idx) {
+      return '<div class="ios-card ios-card-pad ios-row-clickable sl-notice-slide" data-action="open-notice" data-index="' + idx + '" style="display:flex;align-items:center;gap:14px;cursor:pointer">' +
+        (notice.img_url ?
+          '<img src="' + esc(notice.img_url) + '" alt="" style="width:40px;height:40px;border-radius:12px;object-fit:cover;flex:none">' :
+          '<div class="ios-badge-icon" style="width:40px;height:40px;border-radius:12px;background:linear-gradient(135deg,var(--ios-accent),var(--ios-indigo))">📢</div>') +
+        '<div style="flex:1;min-width:0">' +
+          '<div style="font-size:14px;font-weight:700">' + esc(notice.title) + '</div>' +
+          '<div class="sl-muted sl-notice-summary">' + esc(plainText(notice.content)) + '</div>' +
+        '</div>' +
+        '<span class="ios-btn ios-btn-tinted ios-btn-sm">查看</span>' +
+      '</div>';
+    };
+    var noticeHtml = '';
+    if (notices.length === 1) {
+      noticeHtml = noticeCard(notices[0], 0);
+    } else if (notices.length > 1) {
+      noticeHtml =
+        '<div class="sl-notice-carousel" id="sl-notice-carousel">' +
+          '<div class="sl-notice-viewport"><div class="sl-notice-track" id="sl-notice-track">' +
+            notices.map(noticeCard).join('') +
+          '</div></div>' +
+          '<div class="sl-notice-controls">' +
+            '<button type="button" class="sl-notice-arrow" data-carousel-nav="-1" aria-label="上一条公告">‹</button>' +
+            '<div class="sl-notice-dots">' +
+              notices.map(function (n, i) { return '<button type="button" class="sl-notice-dot' + (i === 0 ? ' is-active' : '') + '" data-carousel-dot="' + i + '" aria-label="第 ' + (i + 1) + ' 条公告"></button>'; }).join('') +
+            '</div>' +
+            '<button type="button" class="sl-notice-arrow" data-carousel-nav="1" aria-label="下一条公告">›</button>' +
+          '</div>' +
+        '</div>';
+    }
+
     return (
       '<div class="sl-stack-col">' +
-        (notices.map(function (notice, idx) {
-          return '<div class="ios-card ios-card-pad ios-row-clickable" data-action="open-notice" data-index="' + idx + '" style="display:flex;align-items:center;gap:14px;cursor:pointer">' +
-            (notice.img_url ?
-              '<img src="' + esc(notice.img_url) + '" alt="" style="width:40px;height:40px;border-radius:12px;object-fit:cover;flex:none">' :
-              '<div class="ios-badge-icon" style="width:40px;height:40px;border-radius:12px;background:linear-gradient(135deg,var(--ios-accent),var(--ios-indigo))">📢</div>') +
-            '<div style="flex:1;min-width:0">' +
-              '<div style="font-size:14px;font-weight:700">' + esc(notice.title) + '</div>' +
-              '<div class="sl-muted sl-notice-summary">' + esc(plainText(notice.content)) + '</div>' +
-            '</div>' +
-            '<span class="ios-btn ios-btn-tinted ios-btn-sm">查看</span>' +
-          '</div>';
-        }).join('')) +
+        noticeHtml +
 
         '<div class="sl-bento">' +
           // Apple Wallet Subscription Card
@@ -2018,7 +2039,6 @@
             '<strong style="font-size:15.5px">' + esc(pageTitle(r)) + '</strong>' +
             '<div style="display:flex;align-items:center;gap:8px">' +
               '<button type="button" id="sl-top-theme" class="ios-btn ios-btn-gray ios-btn-sm" title="切换深浅模式">' + (isDark ? '🌙 深色' : '☀️ 浅色') + '</button>' +
-              (state.notices.length ? '<button type="button" data-action="open-notice" class="ios-btn ios-btn-gray ios-btn-sm">🔔 公告</button>' : '') +
               '<button type="button" data-action="open-sub-sheet" class="ios-btn ios-btn-primary ios-btn-sm">一键导入订阅</button>' +
             '</div>' +
           '</header>' +
@@ -2172,6 +2192,8 @@
   function render() {
     var root = document.getElementById('app');
     if (!root) return;
+    // 仪表盘轮播的自动切换计时器随 DOM 一起销毁，重渲染前先清掉，避免泄漏/多计时器叠加
+    if (state.noticeCarouselTimer) { clearInterval(state.noticeCarouselTimer); state.noticeCarouselTimer = null; }
     document.body.classList.add('sl-ios-body');
 
     if (isAuthRoute(state.route)) {
@@ -2269,6 +2291,66 @@
         });
       });
     }
+  }
+
+  // 仪表盘公告轮播：自动切换（4.5s）、悬停/触摸暂停、圆点+左右箭头、左右滑动切换
+  // 只有 ≥2 条公告时才启动；1 条时是静态卡片，0 条时不渲染。计时器存在 state.noticeCarouselTimer，
+  // render() 重渲染前会先清掉，避免旧计时器继续跑。
+  function bindNoticeCarousel() {
+    if (state.noticeCarouselTimer) { clearInterval(state.noticeCarouselTimer); state.noticeCarouselTimer = null; }
+    var carousel = document.getElementById('sl-notice-carousel');
+    if (!carousel) return;
+    var track = document.getElementById('sl-notice-track');
+    var total = track ? track.children.length : 0;
+    if (!track || total < 2) return;
+    var dots = Array.prototype.slice.call(carousel.querySelectorAll('[data-carousel-dot]'));
+    var idx = 0;
+    var paused = false;
+    var swiped = false;
+    var startX = null;
+    function show(i) {
+      idx = ((i % total) + total) % total;
+      track.style.transform = 'translateX(-' + (idx * 100) + '%)';
+      dots.forEach(function (d, j) { d.classList.toggle('is-active', j === idx); });
+    }
+    function start() {
+      if (state.noticeCarouselTimer) clearInterval(state.noticeCarouselTimer);
+      state.noticeCarouselTimer = setInterval(function () { if (!paused) show(idx + 1); }, 4500);
+    }
+    carousel.querySelectorAll('[data-carousel-nav]').forEach(function (btn) {
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        show(idx + Number(btn.getAttribute('data-carousel-nav')));
+        start();
+      });
+    });
+    dots.forEach(function (d) {
+      d.addEventListener('click', function (e) {
+        e.stopPropagation();
+        show(Number(d.getAttribute('data-carousel-dot')));
+        start();
+      });
+    });
+    carousel.addEventListener('mouseenter', function () { paused = true; });
+    carousel.addEventListener('mouseleave', function () { paused = false; });
+    carousel.addEventListener('touchstart', function () { paused = true; }, { passive: true });
+    carousel.addEventListener('touchend', function () { paused = false; }, { passive: true });
+    track.addEventListener('touchstart', function (e) {
+      swiped = false;
+      startX = e.touches[0].clientX;
+    }, { passive: true });
+    track.addEventListener('touchend', function (e) {
+      if (startX == null) return;
+      var dx = e.changedTouches[0].clientX - startX;
+      startX = null;
+      if (Math.abs(dx) > 40) { swiped = true; show(idx + (dx < 0 ? 1 : -1)); start(); }
+    }, { passive: true });
+    // 滑动后浏览器可能补发一次 click（会误打开公告详情），捕获阶段拦掉；
+    // 若浏览器没补发 click，swiped 会在下一次 touchstart 时复位，不会吞掉正常点按。
+    track.addEventListener('click', function (e) {
+      if (swiped) { e.preventDefault(); e.stopPropagation(); swiped = false; }
+    }, true);
+    start();
   }
 
   function bindShellEvents() {
@@ -2476,6 +2558,7 @@
         location.href = '/';
       });
     }
+    bindNoticeCarousel();
   }
 
   /* -------------------- Lifecycle -------------------- */
