@@ -247,6 +247,7 @@ class MailService
      *   - subject: 邮件主题
      *   - template_name: 邮件模板名称
      *   - error: 如果邮件发送失败，包含错误信息；否则为 null
+     *   - channel: 实际走的通道（resend / mailjet）
      * @throws \InvalidArgumentException 如果 $params 参数缺少必要的字段，抛出此异常
      */
     public static function sendEmail(array $params)
@@ -332,10 +333,11 @@ class MailService
             'subject' => $params['subject'],
             'template_name' => $params['template_name'],
             'error' => $error,
-            'config' => config('mail')
         ];
         MailLog::create($log);
         // channel 只返回给调用方，不写入 v2_mail_log（该表没有 channel 列）。
+        // 注意：绝不在返回里放 config('mail')——它含 SMTP 密码明文；
+        // ConfigController::testSendMail 会把返回值原样返回给浏览器，tinker 也会打印。
         $log['channel'] = $channel;
         return $log;
     }
