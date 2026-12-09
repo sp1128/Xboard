@@ -13,6 +13,55 @@ use Illuminate\Http\Request;
 
 class ConfigController extends Controller
 {
+    /**
+     * 敏感字段掩码：fetch 返回此值代替明文；save 收到此值（或空值）视为保持原值。
+     * 前端发回真实新值时才更新。长度固定 16 个星号：server_token 的保存校验
+     * 要求 min:16，掩码太短会导致整单保存被校验拦下。
+     */
+    public const SENSITIVE_MASK = '****************';
+
+    /**
+     * 密钥类字段：fetch 不返回明文，save 收到掩码/空值时不覆盖。
+     */
+    private const SENSITIVE_KEYS = [
+        'email_password',
+        'telegram_bot_token',
+        'server_token',
+        'recaptcha_key',
+        'recaptcha_v3_secret_key',
+        'turnstile_secret_key',
+    ];
+
+    /**
+     * 已设置的值返回掩码，未设置的值保持原样（空），以便前端区分是否已配置。
+     */
+    private function maskSensitiveValue(mixed $value): mixed
+    {
+        if (blank($value)) {
+            return $value;
+        }
+        return self::SENSITIVE_MASK;
+    }
+
+    /**
+     * 敏感字段是否应保持原值：发回掩码或空值都视为未改动。
+     */
+    private function shouldKeepSensitiveValue(mixed $value): bool
+    {
+        return $value === self::SENSITIVE_MASK || blank($value);
+    }
+
+    /**
+     * 解析 setTelegramWebhook 收到的 token：掩码/空值时用已保存的 token，
+     * 避免前端回填掩码后点设置 Webhook 把掩码当真 token 用。
+     */
+    private function resolveTelegramBotToken(mixed $input): mixed
+    {
+        if ($this->shouldKeepSensitiveValue($input)) {
+            return admin_setting('telegram_bot_token');
+        }
+        return $input;
+    }
 
 
     public function getEmailTemplate()
@@ -51,6 +100,7 @@ class ConfigController extends Controller
     }
     public function setTelegramWebhook(Request $request)
     {
+        $token = $this->resolveTelegramBotToken($request->input('telegram_bot_token'));
         $hookUrl = $this->resolveTelegramWebhookUrl();
         if (blank($hookUrl)) {
             return $this->fail([422, 'Telegram Webhook地址未配置']);
@@ -58,7 +108,7 @@ class ConfigController extends Controller
         $hookUrl .= '?' . http_build_query([
             'access_token' => md5(admin_setting('telegram_bot_token', $request->input('telegram_bot_token')))
         ]);
-        $telegramService = new TelegramService($request->input('telegram_bot_token'));
+        $telegramService = new TelegramService($token);
         $telegramService->getMe();
         $telegramService->setWebhook(url: $hookUrl);
         $telegramService->registerBotCommands();
@@ -139,7 +189,7 @@ class ConfigController extends Controller
                 'frontend_background_url' => admin_setting('frontend_background_url'),
             ],
             'server' => [
-                'server_token' => admin_setting('server_token'),
+                'server_token' => $this->maskSensitiveValue(admin_setting('server_token')),
                 'server_pull_interval' => admin_setting('server_pull_interval', 60),
                 'server_push_interval' => admin_setting('server_push_interval', 60),
                 'device_limit_mode' => (int) admin_setting('device_limit_mode', 0),
@@ -150,14 +200,14 @@ class ConfigController extends Controller
                 'email_host' => admin_setting('email_host'),
                 'email_port' => admin_setting('email_port'),
                 'email_username' => admin_setting('email_username'),
-                'email_password' => admin_setting('email_password'),
+                'email_password' => $this->maskSensitiveValue(admin_setting('email_password')),
                 'email_encryption' => admin_setting('email_encryption'),
                 'email_from_address' => admin_setting('email_from_address'),
                 'remind_mail_enable' => (bool) admin_setting('remind_mail_enable', false),
             ],
             'telegram' => [
                 'telegram_bot_enable' => (bool) admin_setting('telegram_bot_enable', 0),
-                'telegram_bot_token' => admin_setting('telegram_bot_token'),
+                'telegram_bot_token' => $this->maskSensitiveValue(admin_setting('telegram_bot_token')),
                 'telegram_webhook_url' => admin_setting('telegram_webhook_url'),
                 'telegram_discuss_link' => admin_setting('telegram_discuss_link')
             ],
@@ -178,12 +228,12 @@ class ConfigController extends Controller
                 'email_gmail_limit_enable' => (bool) admin_setting('email_gmail_limit_enable', 0),
                 'captcha_enable' => (bool) admin_setting('captcha_enable', 0),
                 'captcha_type' => admin_setting('captcha_type', 'recaptcha'),
-                'recaptcha_key' => admin_setting('recaptcha_key', ''),
+                'recaptcha_key' => $this->maskSensitiveValue(admin_setting('recaptcha_key', '')),
                 'recaptcha_site_key' => admin_setting('recaptcha_site_key', ''),
-                'recaptcha_v3_secret_key' => admin_setting('recaptcha_v3_secret_key', ''),
+                'recaptcha_v3_secret_key' => $this->maskSensitiveValue(admin_setting('recaptcha_v3_secret_key', '')),
                 'recaptcha_v3_site_key' => admin_setting('recaptcha_v3_site_key', ''),
                 'recaptcha_v3_score_threshold' => admin_setting('recaptcha_v3_score_threshold', 0.5),
-                'turnstile_secret_key' => admin_setting('turnstile_secret_key', ''),
+                'turnstile_secret_key' => $this->maskSensitiveValue(admin_setting('turnstile_secret_key', '')),
                 'turnstile_site_key' => admin_setting('turnstile_site_key', ''),
                 'register_limit_by_ip_enable' => (bool) admin_setting('register_limit_by_ip_enable', 0),
                 'register_limit_count' => admin_setting('register_limit_count', 3),
@@ -224,6 +274,10 @@ class ConfigController extends Controller
         foreach ($data as $k => $v) {
             if (isset($templateKeys[$k])) {
                 SubscribeTemplate::setContent($templateKeys[$k], $v);
+                continue;
+            }
+            if (in_array($k, self::SENSITIVE_KEYS, true) && $this->shouldKeepSensitiveValue($v)) {
+                // 敏感字段发回掩码或空值 = 未改动，保持原值，绝不把掩码存成真密钥
                 continue;
             }
             if ($k == 'frontend_theme') {
