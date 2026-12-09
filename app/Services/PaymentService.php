@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Exceptions\ApiException;
 use App\Models\Payment;
+use App\Services\Plugin\PluginConfigService;
 use App\Services\Plugin\PluginManager;
 use App\Services\Plugin\HookManager;
 
@@ -102,14 +103,20 @@ class PaymentService
     public function form()
     {
         $form = $this->payment->form();
+        $pluginCode = $this->payment->getPluginCode();
         $result = [];
         foreach ($form as $key => $field) {
+            $value = $this->config[$key] ?? $field['default'] ?? '';
+            // 密钥类字段不返回明文：掩码代替；保存时见 PaymentController::save
+            if (PluginConfigService::isSecretField($pluginCode, $key)) {
+                $value = PluginConfigService::maskValue($value);
+            }
             $result[$key] = [
                 'type' => $field['type'],
                 'label' => $field['label'] ?? '',
                 'placeholder' => $field['placeholder'] ?? '',
                 'description' => $field['description'] ?? '',
-                'value' => $this->config[$key] ?? $field['default'] ?? '',
+                'value' => $value,
                 'options' => $field['select_options'] ?? $field['options'] ?? []
             ];
         }
