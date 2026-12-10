@@ -9,6 +9,7 @@
   var THEME_KEY = 'SL_IOS_THEME';
   var ACCENT_KEY = 'SL_IOS_ACCENT';
   var INVITE_KEY = 'SL_INVITE_CODE';
+  var PAYING_KEY = 'SL_PAYING_TRADE_NO';
   var NOTICE_READ_KEY = 'SL_NOTICE_READ';
 
   var PERIODS = [
@@ -86,7 +87,8 @@
     noticeTickerTimer: null,
     noticeTickerRestart: null,
     noticeTickerShow: null,
-    sheetOpen: false
+    sheetOpen: false,
+    checkoutPeriod: null
   };
 
   /* -------------------- Utilities -------------------- */
@@ -396,6 +398,14 @@
     return '🌐';
   }
 
+  // 手机/平板：触屏为主的设备或窄屏
+  function isMobileLike() {
+    try {
+      if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return true;
+    } catch (e) {}
+    return /Android|iPhone|iPad|iPod|MicroMessenger|Mobile/i.test(navigator.userAgent || '');
+  }
+
   /* -------------------- Token & Cookie -------------------- */
   function getToken() {
     try {
@@ -483,6 +493,61 @@
     item.innerHTML = '<span style="color:' + (isError ? 'var(--ios-red)' : 'var(--ios-green)') + '">' + (isError ? '●' : '✓') + '</span><span>' + esc(msg) + '</span>';
     wrap.appendChild(item);
     setTimeout(function () { item.remove(); }, 2800);
+  }
+
+  // 按钮提交中状态：禁用 + 换文案，fn 返回的 Promise 结束后恢复，防止重复点击重复提交。
+  // fn 里要自己 catch 掉错误（toast），这里只负责按钮状态。按钮已被重渲染掉时不再恢复。
+  function runBusy(btn, busyText, fn) {
+    if (!btn || btn.disabled) return Promise.resolve();
+    var orig = btn.innerHTML;
+    btn.disabled = true;
+    btn.setAttribute('aria-busy', 'true');
+    if (busyText) btn.textContent = busyText;
+    var p;
+    try { p = Promise.resolve(fn()); } catch (e) { p = Promise.reject(e); }
+    return p.catch(function (e) { toast((e && e.message) || '操作失败', true); }).finally(function () {
+      if (!document.body.contains(btn)) return;
+      btn.disabled = false;
+      btn.removeAttribute('aria-busy');
+      btn.innerHTML = orig;
+    });
+  }
+
+  // 危险操作二次确认：第一次点击把按钮变成「再点一次确认」，3 秒内再点才执行，超时自动复原
+  function confirmTap(btn, confirmText, onConfirm) {
+    if (btn.getAttribute('data-confirming') === '1') {
+      clearTimeout(btn._confirmTimer);
+      btn.removeAttribute('data-confirming');
+      btn.classList.remove('is-confirming');
+      if (btn._confirmOrig != null) btn.innerHTML = btn._confirmOrig;
+      onConfirm();
+      return;
+    }
+    btn._confirmOrig = btn.innerHTML;
+    btn.setAttribute('data-confirming', '1');
+    btn.classList.add('is-confirming');
+    btn.textContent = confirmText;
+    btn._confirmTimer = setTimeout(function () {
+      if (btn.getAttribute('data-confirming') !== '1') return;
+      btn.removeAttribute('data-confirming');
+      btn.classList.remove('is-confirming');
+      btn.innerHTML = btn._confirmOrig;
+    }, 3000);
+  }
+
+  // 确认弹窗：说明 + 危险按钮，确认后执行 onOk（可返回 Promise，期间按钮显示处理中）
+  function confirmSheet(title, message, okText, onOk) {
+    openSheet(title,
+      '<p class="sl-muted" style="font-size:13.5px;margin:0 0 16px;line-height:1.6">' + esc(message) + '</p>' +
+      '<div style="display:flex;gap:10px">' +
+        '<button type="button" id="sl-confirm-cancel" class="ios-btn ios-btn-gray" style="flex:1">取消</button>' +
+        '<button type="button" id="sl-confirm-ok" class="ios-btn ios-btn-danger" style="flex:1">' + esc(okText) + '</button>' +
+      '</div>',
+      function (root) {
+        root.querySelector('#sl-confirm-cancel').addEventListener('click', closeSheet);
+        var ok = root.querySelector('#sl-confirm-ok');
+        ok.addEventListener('click', function () { runBusy(ok, '处理中...', onOk); });
+      });
   }
 
   function onSheetKeydown(e) {
@@ -1028,6 +1093,8 @@
     });
     if (!available.length) { toast('该套餐暂无可用购买周期', true); return; }
     var selectedPeriod = available[0][0];
+    if (state.checkoutPeriod && available.some(function (p) { return p[0] === state.checkoutPeriod; })) selectedPeriod = state.checkoutPeriod;
+    state.checkoutPeriod = null;
     var couponInputVal = '';
     var couponInfo = null;
     var couponErr = '';
@@ -1130,12 +1197,13 @@
           renderCheckout(root);
         });
       }
-      root.querySelector('#sl-coupon-btn').addEventListener('click', function () {
+      var couponBtn = root.querySelector('#sl-coupon-btn');
+      couponBtn.addEventListener('click', function () {
         var code = root.querySelector('#sl-coupon-input').value.trim();
         couponInputVal = code;
         if (!code) { couponErr = '请输入优惠码'; renderCheckout(root); return; }
         couponErr = '';
-        api('user/coupon/check', {
+        runBusy(couponBtn, '验证中', function () { return api('user/coupon/check', {
           method: 'POST',
           body: { code: code, plan_id: plan.id, period: selectedPeriod }
         }).then(function (r) {
@@ -1148,7 +1216,7 @@
           couponInfo = null;
           couponErr = e.message;
           renderCheckout(root);
-        });
+        }); });
       });
       var goPend = root.querySelector('#sl-go-pending');
       if (goPend && pendingOrders && pendingOrders[0]) {
@@ -1159,12 +1227,12 @@
       var cancelPend = root.querySelector('#sl-cancel-pending');
       if (cancelPend && pendingOrders && pendingOrders[0]) {
         cancelPend.addEventListener('click', function () {
-          api('user/order/cancel', { method: 'POST', body: { trade_no: pendingOrders[0].trade_no } }).then(function () {
+          runBusy(cancelPend, '取消中...', function () { return api('user/order/cancel', { method: 'POST', body: { trade_no: pendingOrders[0].trade_no } }).then(function () {
             toast('旧订单已取消，请重新提交');
             pendingOrders = null;
             state.orders = null;
             renderCheckout(root);
-          }).catch(function (e) { toast(e.message, true); });
+          }); });
         });
       }
       root.querySelector('#sl-order-submit').addEventListener('click', function () {
@@ -1199,6 +1267,23 @@
     openSheet('确认订阅方案', '', function (root) {
       renderCheckout(root);
     });
+  }
+
+  // 手机端跳去支付页后再回来（网关 return_url 是站点首页）：查一次订单，已付款就提示并刷新，没付就重新打开订单详情
+  function resumePendingPayment() {
+    var tradeNo = null;
+    try { tradeNo = sessionStorage.getItem(PAYING_KEY); sessionStorage.removeItem(PAYING_KEY); } catch (e) {}
+    if (!tradeNo) return;
+    api('user/order/check?trade_no=' + encodeURIComponent(tradeNo)).then(function (chk) {
+      if (chk.data === 3 || chk.data === 1) {
+        toast('支付已确认，订阅已更新');
+        state.sub = null; state.orders = null;
+        loadRouteData(state.route).then(render);
+      } else if (chk.data === 0) {
+        toast('暂未收到支付结果，如已付款请稍候点「刷新订单状态」');
+        openOrderDetailSheet(tradeNo);
+      }
+    }).catch(function () {});
   }
 
   function openOrderDetailSheet(tradeNo) {
@@ -1358,12 +1443,13 @@
         var cancelBtn = root.querySelector('#sl-pay-cancel');
         if (cancelBtn) {
           cancelBtn.addEventListener('click', function () {
-            api('user/order/cancel', { method: 'POST', body: { trade_no: order.trade_no } }).then(function () {
+            if (cancelBtn.disabled) return;
+            confirmTap(cancelBtn, '再点一次确认取消', function () { runBusy(cancelBtn, '取消中...', function () { return api('user/order/cancel', { method: 'POST', body: { trade_no: order.trade_no } }).then(function () {
               toast('订单已取消');
               state.orders = null;
               closeSheet();
               if (state.route === 'order') loadRouteData('order').then(render);
-            }).catch(function (e) { toast(e.message, true); });
+            }); }); });
           });
         }
 
@@ -1388,8 +1474,19 @@
                 return;
               }
               if (resPay.type === 1 && resPay.data) {
-                window.open(resPay.data, '_blank', 'noopener');
-                toast('已打开支付页面，等待回调确认');
+                // 支付地址要等接口返回才拿到，这时已不在点击事件里：iOS Safari、微信内置浏览器会把 window.open 当弹窗拦掉。
+                // 手机上直接在当前页跳转，并记下单号：网关付完回到站点首页时，resumePendingPayment 接着查单/打开订单；
+                // 桌面端开新窗口，被拦截时提示用下面的「前往支付页面」按钮（真实点击的链接不会被拦）。
+                if (isMobileLike()) {
+                  try { sessionStorage.setItem(PAYING_KEY, order.trade_no); } catch (e) {}
+                  toast('正在跳转到支付页面...');
+                  location.href = resPay.data;
+                  return;
+                }
+                var payWin = null;
+                // 不传 noopener（传了会恒返回 null，没法判断是否被拦截），打开后手动断开 opener
+                try { payWin = window.open(resPay.data, '_blank'); if (payWin) payWin.opener = null; } catch (e) {}
+                toast(payWin ?'已打开支付页面，等待回调确认' : '如未自动打开支付页面，请点击「前往支付页面」');
               }
               payResult = resPay;
               renderOrderBody(root);
@@ -1444,11 +1541,11 @@
         var subject = root.querySelector('#sl-tk-subject').value.trim();
         var message = root.querySelector('#sl-tk-msg').value.trim();
         if (!subject || !message) { toast('请填写标题和问题描述', true); return; }
-        api('user/ticket/save', { method: 'POST', body: { subject: subject, level: lv, message: message } }).then(function () {
+        runBusy(root.querySelector('#sl-tk-submit'), '提交中...', function () { return api('user/ticket/save', { method: 'POST', body: { subject: subject, level: lv, message: message } }).then(function () {
           toast('工单已提交');
           closeSheet();
           loadRouteData('ticket').then(render);
-        }).catch(function (e) { toast(e.message, true); });
+        }); });
       });
     });
   }
@@ -1485,11 +1582,12 @@
       var closeBtn = backdrop.querySelector('#sl-tk-close');
       if (closeBtn) {
         closeBtn.addEventListener('click', function () {
-          api('user/ticket/close', { method: 'POST', body: { id: t.id } }).then(function () {
+          if (closeBtn.disabled) return;
+          confirmTap(closeBtn, '再点一次确认关闭', function () { runBusy(closeBtn, '关闭中...', function () { return api('user/ticket/close', { method: 'POST', body: { id: t.id } }).then(function () {
             toast('工单已关闭');
             closeSheet();
             loadRouteData('ticket').then(render);
-          }).catch(function (e) { toast(e.message, true); });
+          }); }); });
         });
       }
       var sendBtn = backdrop.querySelector('#sl-tk-send');
@@ -1497,10 +1595,10 @@
         sendBtn.addEventListener('click', function () {
           var msg = backdrop.querySelector('#sl-tk-reply').value.trim();
           if (!msg) return;
-          api('user/ticket/reply', { method: 'POST', body: { id: t.id, message: msg } }).then(function () {
+          runBusy(sendBtn, '发送中', function () { return api('user/ticket/reply', { method: 'POST', body: { id: t.id, message: msg } }).then(function () {
             toast('已回复');
             openTicketChatSheet(t.id);
-          }).catch(function (e) { toast(e.message, true); });
+          }); });
         });
       }
     }).catch(function (e) {
@@ -1523,24 +1621,24 @@
       root.querySelector('#sl-gc-check').addEventListener('click', function () {
         var code = root.querySelector('#sl-gc-code').value.trim();
         if (!code) { toast('请输入兑换码', true); return; }
-        api('user/gift-card/check', { method: 'POST', body: { code: code } }).then(function (r) {
+        runBusy(root.querySelector('#sl-gc-check'), '查询中...', function () { return api('user/gift-card/check', { method: 'POST', body: { code: code } }).then(function (r) {
           var d = r.data || {};
           root.querySelector('#sl-gc-preview').innerHTML =
             '<div class="ios-card ios-card-pad" style="font-size:13px">' +
               '<div><strong>' + esc((d.code_info && d.code_info.template_name) || '礼品卡') + '</strong></div>' +
               '<div class="sl-muted" style="margin-top:4px">' + (d.can_redeem ? '✓ 当前账号满足兑换条件' : esc(d.reason || '暂不可兑换')) + '</div>' +
             '</div>';
-        }).catch(function (e) { toast(e.message, true); });
+        }); });
       });
       root.querySelector('#sl-gc-redeem').addEventListener('click', function () {
         var code = root.querySelector('#sl-gc-code').value.trim();
         if (!code) { toast('请输入兑换码', true); return; }
-        api('user/gift-card/redeem', { method: 'POST', body: { code: code } }).then(function (r) {
+        runBusy(root.querySelector('#sl-gc-redeem'), '兑换中...', function () { return api('user/gift-card/redeem', { method: 'POST', body: { code: code } }).then(function (r) {
           toast((r.data && r.data.message) || '兑换成功');
           state.sub = null; state.info = null; state.giftHistory = null;
           closeSheet();
           loadRouteData(state.route).then(render);
-        }).catch(function (e) { toast(e.message, true); });
+        }); });
       });
     });
   }
@@ -1557,10 +1655,10 @@
         var old_password = root.querySelector('#sl-pw-old').value;
         var new_password = root.querySelector('#sl-pw-new').value;
         if (!old_password || !new_password) { toast('请填写完整', true); return; }
-        api('user/changePassword', { method: 'POST', body: { old_password: old_password, new_password: new_password } }).then(function () {
+        runBusy(root.querySelector('#sl-pw-save'), '保存中...', function () { return api('user/changePassword', { method: 'POST', body: { old_password: old_password, new_password: new_password } }).then(function () {
           toast('密码修改成功');
           closeSheet();
-        }).catch(function (e) { toast(e.message, true); });
+        }); });
       });
     });
   }
@@ -1710,14 +1808,57 @@
     var remain = Math.max(0, total - used);
 
     var expiryText = '暂未开通订阅';
+    var daysLeft = null;
     if (s.plan_id && s.plan) {
       if (!s.expired_at) expiryText = '长期有效';
       else {
         var ms = Number(s.expired_at) * 1000;
-        var left = Math.ceil((ms - Date.now()) / 86400000);
-        expiryText = left >= 0 ? ('于 ' + fmtDate(s.expired_at) + ' 到期 · 剩余 ' + left + ' 天') : ('已于 ' + fmtDate(s.expired_at) + ' 到期');
+        daysLeft = Math.ceil((ms - Date.now()) / 86400000);
+        expiryText = ms > Date.now() ? ('于 ' + fmtDate(s.expired_at) + ' 到期 · 剩余 ' + daysLeft + ' 天') : ('已于 ' + fmtDate(s.expired_at) + ' 到期');
       }
-      if (s.reset_day != null && s.reset_day !== '') expiryText += ' · ' + s.reset_day + ' 天后重置流量';
+      if (s.reset_day != null && s.reset_day !== '' && planState() !== 'expired') expiryText += ' · ' + s.reset_day + ' 天后重置流量';
+    }
+
+    // 订阅状态：未订阅 / 已过期 / 流量已用尽 / 生效中。过期优先于流量用尽（续费会一并恢复流量）
+    var pst = planState();
+    var exhausted = pst === 'ok' && total > 0 && used >= total;
+    var subStatus = pst === 'none' ? 'none' : (pst === 'expired' ? 'expired' : (exhausted ? 'exhausted' : 'ok'));
+    var STATUS_BADGE = {
+      none: ['未订阅', 'rgba(255,255,255,.2)'],
+      ok: ['生效中', 'rgba(255,255,255,.2)'],
+      expired: ['已过期', 'rgba(255,59,48,.85)'],
+      exhausted: ['流量已用尽', 'rgba(255,149,0,.9)']
+    };
+    var canRenew = !(s.plan && s.plan.renew === false);
+    var hasReset = !!(s.plan && s.plan.reset_price != null && s.plan.reset_price !== '');
+    var renewBtn = canRenew
+      ? '<button type="button" class="ios-btn ios-btn-sm" style="background:#fff;color:var(--ios-accent)" data-nav="plan" data-param="' + esc(s.plan_id) + '">' + (subStatus === 'expired' ? '立即续费' : '续费订阅') + '</button>'
+      : '<button type="button" class="ios-btn ios-btn-sm" style="background:#fff;color:var(--ios-accent)" data-nav="plan">' + (subStatus === 'expired' ? '重新选购' : '升级套餐') + '</button>';
+
+    // 预警条：已过期 / 流量用尽 / 7 天内到期 / 流量用到 90% 时显示在订阅卡上方
+    var alertHtml = '';
+    var alertText = '';
+    var alertBtn = '';
+    if (subStatus === 'expired') {
+      alertText = '订阅已过期，节点已暂停使用，续费后立即恢复';
+      alertBtn = canRenew ? '立即续费' : '重新选购';
+    } else if (subStatus === 'exhausted') {
+      alertText = '本期流量已用尽' + (s.reset_day ? '，' + s.reset_day + ' 天后自动重置' : '') + (hasReset ? '，也可以购买流量重置包立即恢复' : '');
+      alertBtn = hasReset ? '购买重置包' : (canRenew ? '续费 / 升级' : '升级套餐');
+    } else if (subStatus === 'ok' && daysLeft != null && daysLeft <= 7) {
+      alertText = '订阅将在 ' + (daysLeft <= 1 ? '1 天内' : daysLeft + ' 天后') + '到期，续费后时长顺延，不影响使用';
+      alertBtn = canRenew ? '去续费' : '升级套餐';
+    } else if (subStatus === 'ok' && pct >= 90) {
+      alertText = '本期流量已用 ' + Math.floor(pct) + '%，仅剩 ' + gb(remain);
+      alertBtn = hasReset ? '购买重置包' : '';
+    }
+    if (alertText) {
+      alertHtml =
+        '<div class="sl-sub-alert ' + (subStatus === 'expired' ? 'is-danger' : 'is-warn') + '" role="status">' +
+          '<span class="sl-sub-alert-icon" aria-hidden="true">' + (subStatus === 'expired' ? '⛔' : '⚠️') + '</span>' +
+          '<span class="sl-sub-alert-text">' + esc(alertText) + '</span>' +
+          (alertBtn ? '<button type="button" class="ios-btn ios-btn-sm sl-sub-alert-btn" data-nav="plan"' + ((canRenew || hasReset) ? ' data-param="' + esc(s.plan_id) + '"' : '') + (alertBtn === '购买重置包' ? ' data-checkout-period="reset_price"' : '') + '>' + esc(alertBtn) + '</button>' : '') +
+        '</div>';
     }
 
     var inviteStat = (state.invite && Array.isArray(state.invite.stat)) ? state.invite.stat : null;
@@ -1755,6 +1896,7 @@
     return (
       '<div class="sl-stack-col">' +
         noticeHtml +
+        alertHtml +
 
         '<div class="sl-bento">' +
           // Apple Wallet Subscription Card
@@ -1762,7 +1904,7 @@
             '<div class="ios-wallet-inner">' +
               '<div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;opacity:.85">' +
                 '<span>我的订阅</span>' +
-                '<span style="padding:3px 10px;border-radius:9999px;background:rgba(255,255,255,.2)">' + (s.plan ? '生效中' : '未订阅') + '</span>' +
+                '<span style="padding:3px 10px;border-radius:9999px;background:' + STATUS_BADGE[subStatus][1] + '">' + STATUS_BADGE[subStatus][0] + '</span>' +
               '</div>' +
               '<div style="font-size:23px;font-weight:700;margin-top:8px">' + esc((s.plan && s.plan.name) || '暂无订阅套餐') + '</div>' +
               '<div style="font-size:12.5px;opacity:.84;margin-top:4px">' + esc(expiryText) + '</div>' +
@@ -1773,13 +1915,13 @@
                   '<span>总计 ' + gb(total) + '</span>' +
                 '</div>' : '') +
               '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:16px">' +
-                (s.plan_id
-                  ? ((s.plan && s.plan.renew === false)
-                      ? '<button type="button" class="ios-btn ios-btn-sm" style="background:#fff;color:var(--ios-accent)" data-nav="plan">升级套餐</button>'
-                      : '<button type="button" class="ios-btn ios-btn-sm" style="background:#fff;color:var(--ios-accent)" data-nav="plan" data-param="' + esc(s.plan_id) + '">续费订阅</button>') +
-                    '<button type="button" class="ios-btn ios-btn-sm" style="background:rgba(255,255,255,.2);color:#fff" data-action="copy-sub">复制链接</button>' +
-                    '<button type="button" class="ios-btn ios-btn-sm" style="background:rgba(255,255,255,.2);color:#fff" data-action="open-sub-sheet">一键导入</button>'
-                  : '<button type="button" class="ios-btn ios-btn-sm" style="background:#fff;color:var(--ios-accent)" data-nav="plan">选购套餐</button>') +
+                (subStatus === 'none'
+                  ? '<button type="button" class="ios-btn ios-btn-sm" style="background:#fff;color:var(--ios-accent)" data-nav="plan">选购套餐</button>'
+                  : renewBtn +
+                    // 过期后订阅链接拉不到节点，复制/导入没意义，只留续费
+                    (subStatus === 'expired' ? '' :
+                      '<button type="button" class="ios-btn ios-btn-sm" style="background:rgba(255,255,255,.2);color:#fff" data-action="copy-sub">复制链接</button>' +
+                      '<button type="button" class="ios-btn ios-btn-sm" style="background:rgba(255,255,255,.2);color:#fff" data-action="open-sub-sheet">一键导入</button>')) +
               '</div>' +
             '</div>' +
           '</div>' +
@@ -2549,6 +2691,8 @@
   function bindShellEvents() {
     document.querySelectorAll('[data-nav]').forEach(function (el) {
       el.addEventListener('click', function () {
+        // 预选结算周期（如流量预警条的「购买重置包」），openPlanCheckoutSheet 用完即清
+        state.checkoutPeriod = el.getAttribute('data-checkout-period') || null;
         navigate(el.getAttribute('data-nav'), el.getAttribute('data-param') || undefined);
       });
     });
@@ -2634,10 +2778,10 @@
     var genInv = document.getElementById('sl-gen-invite');
     if (genInv) {
       genInv.addEventListener('click', function () {
-        api('user/invite/save').then(function () {
+        runBusy(genInv, '生成中...', function () { return api('user/invite/save').then(function () {
           toast('邀请码已生成');
           loadRouteData('invite').then(render);
-        }).catch(function (e) { toast(e.message, true); });
+        }); });
       });
     }
     var trBtn = document.getElementById('sl-transfer-btn');
@@ -2647,12 +2791,12 @@
           root.querySelector('#sl-tr-ok').addEventListener('click', function () {
             var yuanVal = Number(root.querySelector('#sl-tr-amt').value);
             if (!yuanVal || yuanVal <= 0) { toast('请输入有效金额', true); return; }
-            api('user/transfer', { method: 'POST', body: { transfer_amount: Math.round(yuanVal * 100) } }).then(function () {
+            runBusy(root.querySelector('#sl-tr-ok'), '划转中...', function () { return api('user/transfer', { method: 'POST', body: { transfer_amount: Math.round(yuanVal * 100) } }).then(function () {
               toast('划转成功');
               state.info = null;
               closeSheet();
               loadRouteData('invite').then(render);
-            }).catch(function (e) { toast(e.message, true); });
+            }); });
           });
         });
       });
@@ -2672,10 +2816,10 @@
               var m = root.querySelector('#sl-wd-method').value;
               var acc = root.querySelector('#sl-wd-acc').value.trim();
               if (!acc) { toast('请输入收款账号', true); return; }
-              api('user/ticket/withdraw', { method: 'POST', body: { withdraw_method: m, withdraw_account: acc } }).then(function () {
+              runBusy(root.querySelector('#sl-wd-ok'), '提交中...', function () { return api('user/ticket/withdraw', { method: 'POST', body: { withdraw_method: m, withdraw_account: acc } }).then(function () {
                 toast('提现申请已提交');
                 closeSheet();
-              }).catch(function (e) { toast(e.message, true); });
+              }); });
             });
           });
       });
@@ -2723,11 +2867,11 @@
         var next = sw.classList.contains('is-on') ? 0 : 1;
         var body = {};
         body[key] = next;
-        api('user/update', { method: 'POST', body: body }).then(function () {
+        runBusy(sw, '', function () { return api('user/update', { method: 'POST', body: body }).then(function () {
           if (state.info) state.info[key] = next;
           toast('设置已保存');
           render();
-        }).catch(function (e) { toast(e.message, true); });
+        }); });
       });
     });
     var pwdBtn = document.getElementById('sl-pwd-btn');
@@ -2740,12 +2884,12 @@
           '<button type="button" id="sl-reset-confirm" class="ios-btn ios-btn-danger ios-btn-block">确认重置订阅链接</button>',
           function (root) {
             root.querySelector('#sl-reset-confirm').addEventListener('click', function () {
-              api('user/resetSecurity').then(function (r) {
+              runBusy(root.querySelector('#sl-reset-confirm'), '重置中...', function () { return api('user/resetSecurity').then(function (r) {
                 if (state.sub && r.data) state.sub.subscribe_url = r.data;
                 toast('订阅链接已重置');
                 closeSheet();
                 render();
-              }).catch(function (e) { toast(e.message, true); });
+              }); });
             });
           });
       });
@@ -2753,9 +2897,11 @@
     var logoutBtn = document.getElementById('sl-logout-btn');
     if (logoutBtn) {
       logoutBtn.addEventListener('click', function () {
-        clearToken();
-        state.sub = null; state.info = null;
-        location.href = '/';
+        confirmSheet('退出登录', '退出后需要重新输入邮箱和密码登录。已导入客户端的订阅不受影响，可以继续使用。', '确认退出', function () {
+          clearToken();
+          state.sub = null; state.info = null;
+          location.href = '/';
+        });
       });
     }
     bindNoticeTicker();
@@ -2812,6 +2958,8 @@
         if (target) openPlanCheckoutSheet(target);
       } else if (state.route === 'order' && state.param) {
         openOrderDetailSheet(state.param);
+      } else {
+        resumePendingPayment();
       }
     }).catch(function (e) {
       state.loadingRoute = false;

@@ -969,3 +969,16 @@ body.sl-sheet-open .woot--bubble-holder {
 @media (prefers-reduced-motion: reduce) {
   .sl-notice-tick { transition: none; }
 }
+
+/* 订阅预警条：7 天内到期 / 流量 ≥90% / 流量用尽（橙）、已过期（红） */
+.sl-sub-alert { display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 14px; border-radius: 16px; font-size: 13px; line-height: 1.45; border: 0.5px solid transparent; }
+.sl-sub-alert.is-warn { background: var(--ios-orange-soft); border-color: rgba(255, 149, 0, .35); color: var(--ios-text); }
+.sl-sub-alert.is-danger { background: var(--ios-red-soft); border-color: rgba(255, 59, 48, .35); color: var(--ios-text); }
+.sl-sub-alert-icon { flex: none; font-size: 15px; }
+.sl-sub-alert-text { flex: 1; min-width: 0; }
+.sl-sub-alert-btn { flex: none; color: #fff; }
+.sl-sub-alert.is-warn .sl-sub-alert-btn { background: var(--ios-orange); }
+.sl-sub-alert.is-danger .sl-sub-alert-btn { background: var(--ios-red); }
+
+/* 二次确认态：第一次点击后按钮变实心红，提示再点一次 */
+.ios-btn.is-confirming { background: var(--ios-red); color: #fff; }
