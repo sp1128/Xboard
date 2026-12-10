@@ -9,6 +9,7 @@
   var THEME_KEY = 'SL_IOS_THEME';
   var ACCENT_KEY = 'SL_IOS_ACCENT';
   var INVITE_KEY = 'SL_INVITE_CODE';
+  var NOTICE_READ_KEY = 'SL_NOTICE_READ';
 
   var PERIODS = [
     ['month_price', '月付', '月'],
@@ -79,8 +80,12 @@
     selectedNotice: 0,
     loadingRoute: false,
     pollTimer: null,
-    noticeCarouselTimer: null,
-    noticeCarouselRestart: null,
+    noticeTotal: 0,
+    noticePage: 1,
+    noticeTickerIdx: 0,
+    noticeTickerTimer: null,
+    noticeTickerRestart: null,
+    noticeTickerShow: null,
     sheetOpen: false
   };
 
@@ -516,10 +521,8 @@
     state.sheetOpen = false;
     var el = document.getElementById('sl-sheet-backdrop');
     if (el) el.remove();
-    // 关弹窗后把轮播自动切换的倒计时重打满 4.5s：自动切换的 interval 相位是绑定时定的，
-    // 弹窗打开期间 tick 只是被跳过、相位照走，关弹窗后下一个 tick 可能马上就到，
-    // 在用户点箭头之前先把幻灯片拨走一次，用户那一下就看起来像没反应（时好时坏）。
-    if (el && state.noticeCarouselRestart) state.noticeCarouselRestart();
+    // 关弹窗后把公告条的滚动倒计时重打满，避免刚关掉就立刻切走、用户还没看清当前这条
+    if (el && state.noticeTickerRestart) state.noticeTickerRestart();
   }
 
   /* -------------------- API Client -------------------- */
@@ -622,7 +625,12 @@
       api('user/getSubscribe').then(function (r) { state.sub = r.data; }),
       api('user/info').then(function (r) { state.info = r.data; }).catch(function () {}),
       api('user/invite/fetch').then(function (r) { state.invite = r.data; }).catch(function () {}),
-      api('user/notice/fetch').then(function (r) { state.notices = Array.isArray(r.data) ? r.data : []; }).catch(function () {}),
+      api('user/notice/fetch').then(function (r) {
+        state.notices = Array.isArray(r.data) ? r.data : [];
+        state.noticeTotal = Number(r.total) || state.notices.length;
+        state.noticePage = 1;
+        if (state.noticeTickerIdx >= state.notices.length) state.noticeTickerIdx = 0;
+      }).catch(function () {}),
       api('user/server/fetch').then(function (r) { state.servers = Array.isArray(r.data) ? r.data : []; }).catch(function () {}),
       api('user/comm/config').then(function (r) { state.userConfig = r.data; }).catch(function () {}),
       api('user/getStat').then(function (r) { state.stat = r.data; }).catch(function () {})
@@ -795,15 +803,210 @@
     });
   }
 
-  function openNoticeSheet(idx) {
-    var n = state.notices[idx || 0];
-    if (!n) return;
-    var html =
-      '<div style="font-size:17px;font-weight:700;margin-bottom:6px">' + esc(n.title) + '</div>' +
-      '<div class="sl-muted" style="font-size:12px;margin-bottom:14px">' + fmtDate(n.updated_at || n.created_at, true) + '</div>' +
-      (n.img_url ? '<img src="' + esc(n.img_url) + '" alt="" style="max-width:100%;border-radius:12px;margin-bottom:14px;display:block">' : '') +
-      '<div class="sl-prose">' + sanitizeHtml(n.content || '') + '</div>';
-    openSheet('系统公告', html);
+  /* -------------------- 公告：已读记录 / 公告中心 -------------------- */
+  // 已读按 id + updated_at 记在本地：管理员改了公告内容会重新变成未读
+  function noticeKey(n) { return String(n && n.id) + ':' + String((n && (n.updated_at || n.created_at)) || ''); }
+  function readNoticeKeys() {
+    try {
+      var arr = JSON.parse(localStorage.getItem(NOTICE_READ_KEY) || '[]');
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) { return []; }
+  }
+  function isNoticeRead(n) { return readNoticeKeys().indexOf(noticeKey(n)) !== -1; }
+  function unreadNoticeCount() {
+    var keys = readNoticeKeys();
+    return (state.notices || []).filter(function (n) { return keys.indexOf(noticeKey(n)) === -1; }).length;
+  }
+  function markNoticesRead(list) {
+    var keys = readNoticeKeys();
+    var changed = false;
+    (list || []).forEach(function (n) {
+      var k = noticeKey(n);
+      if (keys.indexOf(k) === -1) { keys.push(k); changed = true; }
+    });
+    if (!changed) return;
+    if (keys.length > 200) keys = keys.slice(-200);
+    try { localStorage.setItem(NOTICE_READ_KEY, JSON.stringify(keys)); } catch (e) {}
+    syncNoticeUnreadUi();
+  }
+  // 只改未读标记，不整页重渲染（弹窗开着时首页还在背后）
+  function syncNoticeUnreadUi() {
+    var keys = readNoticeKeys();
+    document.querySelectorAll('[data-notice-key]').forEach(function (el) {
+      el.classList.toggle('is-unread', keys.indexOf(el.getAttribute('data-notice-key')) === -1);
+    });
+    var unread = unreadNoticeCount();
+    document.querySelectorAll('[data-notice-unread-count]').forEach(function (el) {
+      el.textContent = unread > 0 ? (unread + ' 条未读') : '';
+      el.hidden = unread === 0;
+    });
+    var bar = document.getElementById('sl-notice-bar');
+    if (bar) bar.classList.toggle('has-unread', unread > 0);
+  }
+
+  function noticeTags(n) {
+    var t = n && n.tags;
+    if (typeof t === 'string') {
+      try { t = JSON.parse(t); } catch (e) { t = t ? [t] : []; }
+    }
+    return Array.isArray(t) ? t.filter(function (x) { return x != null && String(x).trim() !== ''; }).slice(0, 3) : [];
+  }
+  function noticeTagsHtml(n) {
+    return noticeTags(n).map(function (t) { return '<span class="sl-notice-tag">' + esc(t) + '</span>'; }).join('');
+  }
+  // 公告时间：今天 / 昨天 / N 天前 / 具体日期
+  function noticeTime(n) {
+    var ts = n && (n.updated_at || n.created_at);
+    if (!ts) return '';
+    var ms = Number(ts) > 1e12 ? Number(ts) : Number(ts) * 1000;
+    if (!Number.isFinite(ms)) return fmtDate(ts);
+    var d0 = new Date(); d0.setHours(0, 0, 0, 0);
+    var d1 = new Date(ms); d1.setHours(0, 0, 0, 0);
+    var days = Math.round((d0 - d1) / 86400000);
+    if (days <= 0) return '今天';
+    if (days === 1) return '昨天';
+    if (days < 7) return days + ' 天前';
+    return fmtDate(ts);
+  }
+  function noticeIconHtml(n, cls) {
+    return n.img_url
+      ? '<img class="' + cls + '" src="' + esc(n.img_url) + '" alt="" loading="lazy" onerror="this.style.visibility=\'hidden\'">'
+      : '<span class="' + cls + ' sl-notice-icon-fallback">📢</span>';
+  }
+
+  function loadMoreNotices() {
+    var next = (state.noticePage || 1) + 1;
+    return api('user/notice/fetch?current=' + next).then(function (r) {
+      var list = Array.isArray(r.data) ? r.data : [];
+      var seen = {};
+      state.notices.forEach(function (n) { seen[n.id] = true; });
+      list.forEach(function (n) { if (!seen[n.id]) state.notices.push(n); });
+      state.noticePage = next;
+      if (r.total != null) state.noticeTotal = Number(r.total) || state.noticeTotal;
+      if (!list.length) state.noticeTotal = state.notices.length;
+    });
+  }
+
+  // 公告中心：一个弹窗里两种视图——列表（全部公告、未读标记、加载更多）和详情（上一条/下一条）
+  // 从首页公告条点进来直接看详情；从「全部」点进来先看列表
+  function openNoticeSheet(idx, startInList) {
+    var notices = state.notices || [];
+    if (!notices.length) return;
+    var view = startInList ? { mode: 'list' } : { mode: 'detail', idx: Math.max(0, Math.min(notices.length - 1, idx || 0)), fromList: false };
+    var listScroll = 0;
+    var root = null;
+    var loadingMore = false;
+
+    function body() { return root && root.querySelector('.ios-sheet-body'); }
+    function setTitle(t) { var el = root && root.querySelector('.ios-sheet-head strong'); if (el) el.textContent = t; }
+
+    function listHtml() {
+      var keys = readNoticeKeys();
+      var unread = unreadNoticeCount();
+      var hasMore = state.noticeTotal > state.notices.length;
+      return (
+        '<div class="sl-notice-list-head">' +
+          '<span class="sl-muted">共 ' + Math.max(state.noticeTotal, state.notices.length) + ' 条' + (unread ? ' · <b style="color:var(--ios-red)">' + unread + ' 条未读</b>' : '') + '</span>' +
+          (unread ? '<button type="button" class="ios-btn ios-btn-tinted ios-btn-sm" data-notice-act="read-all">全部标为已读</button>' : '') +
+        '</div>' +
+        '<div class="ios-group sl-notice-list">' +
+          state.notices.map(function (n, i) {
+            var isUnread = keys.indexOf(noticeKey(n)) === -1;
+            return '<button type="button" class="sl-notice-item' + (isUnread ? ' is-unread' : '') + '" data-notice-key="' + esc(noticeKey(n)) + '" data-notice-open="' + i + '">' +
+              noticeIconHtml(n, 'sl-notice-item-icon') +
+              '<span class="sl-notice-item-main">' +
+                '<span class="sl-notice-item-title"><i class="sl-notice-dot-unread" aria-hidden="true"></i>' + esc(n.title) + '</span>' +
+                '<span class="sl-notice-item-meta">' + noticeTagsHtml(n) + '<span>' + esc(noticeTime(n)) + '</span></span>' +
+                '<span class="sl-notice-item-sum">' + esc(plainText(n.content)) + '</span>' +
+              '</span>' +
+              '<span class="sl-faint" aria-hidden="true">›</span>' +
+            '</button>';
+          }).join('') +
+        '</div>' +
+        (hasMore ? '<button type="button" class="ios-btn ios-btn-gray ios-btn-block" style="margin-top:14px" data-notice-act="more">' + (loadingMore ? '加载中…' : '加载更多') + '</button>' : '')
+      );
+    }
+
+    function detailHtml(i) {
+      var n = state.notices[i];
+      var total = state.notices.length;
+      return (
+        (view.fromList || total > 1 ? '<div class="sl-notice-detail-top">' +
+          '<button type="button" class="sl-notice-link" data-notice-act="list">‹ 全部公告</button>' +
+          (total > 1 ? '<span class="sl-faint sl-tabular">' + (i + 1) + ' / ' + Math.max(total, state.noticeTotal) + '</span>' : '') +
+        '</div>' : '') +
+        '<h2 class="sl-notice-detail-title">' + esc(n.title) + '</h2>' +
+        '<div class="sl-notice-item-meta" style="margin-bottom:14px">' + noticeTagsHtml(n) + '<span>' + fmtDate(n.updated_at || n.created_at, true) + '</span></div>' +
+        (n.img_url ? '<img src="' + esc(n.img_url) + '" alt="" class="sl-notice-detail-img">' : '') +
+        '<div class="sl-prose">' + sanitizeHtml(n.content || '') + '</div>' +
+        (total > 1 ?
+          '<div class="sl-notice-pager">' +
+            '<button type="button" class="ios-btn ios-btn-gray ios-btn-sm" data-notice-step="-1"' + (i === 0 ? ' disabled' : '') + '>‹ 上一条</button>' +
+            '<button type="button" class="ios-btn ios-btn-gray ios-btn-sm" data-notice-step="1"' + (i >= total - 1 ? ' disabled' : '') + '>下一条 ›</button>' +
+          '</div>' : '')
+      );
+    }
+
+    function paint() {
+      var b = body();
+      if (!b) return;
+      if (view.mode === 'list') {
+        setTitle('公告中心');
+        b.innerHTML = listHtml();
+        b.scrollTop = listScroll;
+      } else {
+        setTitle('公告');
+        var n = state.notices[view.idx];
+        if (!n) { view = { mode: 'list' }; paint(); return; }
+        b.innerHTML = detailHtml(view.idx);
+        b.scrollTop = 0;
+        markNoticesRead([n]);
+        // 详情看到哪条，首页公告条就停在哪条（公告条只滚前 5 条，超出的不动）
+        if (state.noticeTickerShow) state.noticeTickerShow(view.idx);
+      }
+    }
+
+    function step(d) {
+      if (view.mode !== 'detail') return;
+      var target = view.idx + d;
+      if (target < 0 || target >= state.notices.length) return;
+      view.idx = target;
+      paint();
+    }
+
+    function onKey(e) {
+      // 弹窗关掉（或被别的弹窗替换）后自己解绑
+      if (!root || !root.isConnected) { window.removeEventListener('keydown', onKey); return; }
+      if (e.key === 'ArrowLeft') step(-1);
+      else if (e.key === 'ArrowRight') step(1);
+    }
+
+    openSheet(view.mode === 'list' ? '公告中心' : '公告', '', function (r) {
+      root = r;
+      r.querySelector('.ios-sheet').classList.add('sl-notice-sheet');
+      r.querySelector('.ios-sheet-body').addEventListener('click', function (e) {
+        var t = e.target.closest('[data-notice-open],[data-notice-act],[data-notice-step]');
+        if (!t || t.disabled) return;
+        if (t.hasAttribute('data-notice-open')) {
+          listScroll = body().scrollTop;
+          view = { mode: 'detail', idx: Number(t.getAttribute('data-notice-open')), fromList: true };
+          paint();
+        } else if (t.hasAttribute('data-notice-step')) {
+          step(Number(t.getAttribute('data-notice-step')));
+        } else {
+          var act = t.getAttribute('data-notice-act');
+          if (act === 'list') { view = { mode: 'list' }; paint(); }
+          else if (act === 'read-all') { markNoticesRead(state.notices); paint(); }
+          else if (act === 'more' && !loadingMore) {
+            loadingMore = true; listScroll = body().scrollTop; paint();
+            loadMoreNotices().catch(function (err) { toast(err.message || '加载失败', true); })
+              .then(function () { loadingMore = false; if (view.mode === 'list') { listScroll = body().scrollTop; paint(); } });
+          }
+        }
+      });
+      window.addEventListener('keydown', onKey);
+      paint();
+    });
   }
 
   function renderPaymentIcon(icon) {
@@ -1521,34 +1724,31 @@
     var notices = Array.isArray(state.notices) ? state.notices : [];
     var servers = Array.isArray(state.servers) ? state.servers.slice(0, 4) : [];
 
-    var noticeCard = function (notice, idx) {
-      return '<div class="ios-card ios-card-pad ios-row-clickable sl-notice-slide" data-action="open-notice" data-index="' + idx + '" style="display:flex;align-items:center;gap:14px;cursor:pointer">' +
-        (notice.img_url ?
-          '<img src="' + esc(notice.img_url) + '" alt="" style="width:40px;height:40px;border-radius:12px;object-fit:cover;flex:none">' :
-          '<div class="ios-badge-icon" style="width:40px;height:40px;border-radius:12px;background:linear-gradient(135deg,var(--ios-accent),var(--ios-indigo))">📢</div>') +
-        '<div style="flex:1;min-width:0">' +
-          '<div style="font-size:14px;font-weight:700">' + esc(notice.title) + '</div>' +
-          '<div class="sl-muted sl-notice-summary">' + esc(plainText(notice.content)) + '</div>' +
-        '</div>' +
-        '<span class="ios-btn ios-btn-tinted ios-btn-sm">查看</span>' +
-      '</div>';
-    };
+    // 首页公告条：一行高的紧凑横幅，多条公告时标题上下滚动（5s），点标题看这条详情，点「全部」进公告中心
     var noticeHtml = '';
-    if (notices.length === 1) {
-      noticeHtml = noticeCard(notices[0], 0);
-    } else if (notices.length > 1) {
+    if (notices.length) {
+      var tickList = notices.slice(0, 5);
+      var tickIdx = state.noticeTickerIdx < tickList.length ? state.noticeTickerIdx : 0;
+      state.noticeTickerIdx = tickIdx;
+      var readKeys = readNoticeKeys();
+      var unreadCount = unreadNoticeCount();
       noticeHtml =
-        '<div class="sl-notice-carousel" id="sl-notice-carousel">' +
-          '<div class="sl-notice-viewport"><div class="sl-notice-track" id="sl-notice-track">' +
-            notices.map(noticeCard).join('') +
-          '</div></div>' +
-          '<div class="sl-notice-controls">' +
-            '<button type="button" class="sl-notice-arrow" data-carousel-nav="-1" aria-label="上一条公告">‹</button>' +
-            '<div class="sl-notice-dots">' +
-              notices.map(function (n, i) { return '<button type="button" class="sl-notice-dot' + (i === 0 ? ' is-active' : '') + '" data-carousel-dot="' + i + '" aria-label="第 ' + (i + 1) + ' 条公告"></button>'; }).join('') +
-            '</div>' +
-            '<button type="button" class="sl-notice-arrow" data-carousel-nav="1" aria-label="下一条公告">›</button>' +
-          '</div>' +
+        '<div class="ios-card sl-notice-bar' + (unreadCount ? ' has-unread' : '') + '" id="sl-notice-bar">' +
+          '<button type="button" class="sl-notice-bar-main" data-action="open-notice" aria-label="查看公告详情">' +
+            '<span class="sl-notice-bar-icon" aria-hidden="true">📢<i></i></span>' +
+            '<span class="sl-notice-ticker" id="sl-notice-ticker" aria-live="polite">' +
+              tickList.map(function (n, i) {
+                return '<span class="sl-notice-tick' + (readKeys.indexOf(noticeKey(n)) === -1 ? ' is-unread' : '') + (i === tickIdx ? ' is-active' : '') + '" data-notice-key="' + esc(noticeKey(n)) + '" data-index="' + i + '"' + (i === tickIdx ? '' : ' aria-hidden="true"') + '>' +
+                  '<span class="sl-notice-tick-title">' + noticeTagsHtml(n) + '<b>' + esc(n.title) + '</b></span>' +
+                  '<span class="sl-notice-tick-sub"><span class="sl-notice-tick-time">' + esc(noticeTime(n)) + '</span>' + esc(plainText(n.content)) + '</span>' +
+                '</span>';
+              }).join('') +
+            '</span>' +
+          '</button>' +
+          '<button type="button" class="sl-notice-bar-all" data-action="open-notice-list">' +
+            '<span class="sl-notice-bar-unread" data-notice-unread-count' + (unreadCount ? '' : ' hidden') + '>' + (unreadCount ? unreadCount + ' 条未读' : '') + '</span>' +
+            '<span>' + (Math.max(state.noticeTotal, notices.length) > 1 ? '全部 ' + Math.max(state.noticeTotal, notices.length) : '详情') + ' ›</span>' +
+          '</button>' +
         '</div>';
     }
 
@@ -2200,9 +2400,10 @@
   function render() {
     var root = document.getElementById('app');
     if (!root) return;
-    // 仪表盘轮播的自动切换计时器随 DOM 一起销毁，重渲染前先清掉，避免泄漏/多计时器叠加
-    if (state.noticeCarouselTimer) { clearInterval(state.noticeCarouselTimer); state.noticeCarouselTimer = null; }
-    state.noticeCarouselRestart = null;
+    // 首页公告条的滚动计时器随 DOM 一起销毁，重渲染前先清掉，避免泄漏/多计时器叠加
+    if (state.noticeTickerTimer) { clearInterval(state.noticeTickerTimer); state.noticeTickerTimer = null; }
+    state.noticeTickerRestart = null;
+    state.noticeTickerShow = null;
     document.body.classList.add('sl-ios-body');
 
     if (isAuthRoute(state.route)) {
@@ -2302,84 +2503,46 @@
     }
   }
 
-  // 仪表盘公告轮播：自动切换（4.5s）、悬停/触摸暂停、圆点+左右箭头、左右滑动切换
-  // 只有 ≥2 条公告时才启动；1 条时是静态卡片，0 条时不渲染。计时器存在 state.noticeCarouselTimer，
-  // render() 重渲染前会先清掉，避免旧计时器继续跑。
-  function bindNoticeCarousel() {
-    if (state.noticeCarouselTimer) { clearInterval(state.noticeCarouselTimer); state.noticeCarouselTimer = null; }
-    state.noticeCarouselRestart = null;
-    var carousel = document.getElementById('sl-notice-carousel');
-    if (!carousel) return;
-    var track = document.getElementById('sl-notice-track');
-    var total = track ? track.children.length : 0;
-    if (!track || total < 2) return;
-    var dots = Array.prototype.slice.call(carousel.querySelectorAll('[data-carousel-dot]'));
-    var idx = 0;
-    var paused = false;
-    var swiped = false;
-    var startX = null;
-    var lastNavAt = 0;
-    // 过渡锁：0.4s 滑动过渡没走完时再点导航会把幻灯片拨回去，2 条公告时两次连点净效果为零，
-    // 看起来像“点击没反应”。上一轮锁 450ms 只拦住了真机上间隔 <450ms 的连点；
-    // 实测浏览器自动化/真人快速连点的两次点击事件间隔常在 600~900ms 以上（各档 sleep 600/900ms
-    // 对应事件间隔 631/922ms），450ms 的锁按设计就放行了第二下。窗口放宽到 1000ms，
-    // 覆盖这个区间；有意慢点（>1s）仍能连续导航。自动切换不受锁影响。
-    function guardNav() {
-      var now = Date.now();
-      if (now - lastNavAt < 1000) return false;
-      lastNavAt = now;
-      return true;
-    }
+  // 首页公告条滚动：≥2 条时每 5s 换下一条标题（上滑淡入）。悬停/键盘聚焦/弹窗打开/页面切到后台时暂停；
+  // 系统开启「减少动态效果」时不自动滚动。没有箭头和圆点，想挑着看就点「全部」进公告中心。
+  function bindNoticeTicker() {
+    if (state.noticeTickerTimer) { clearInterval(state.noticeTickerTimer); state.noticeTickerTimer = null; }
+    state.noticeTickerRestart = null;
+    state.noticeTickerShow = null;
+    var bar = document.getElementById('sl-notice-bar');
+    var ticker = document.getElementById('sl-notice-ticker');
+    if (!bar || !ticker) return;
+    var items = Array.prototype.slice.call(ticker.children);
+    if (items.length < 2) return;
+    var hovering = false;
+    var focused = false;
     function show(i) {
-      idx = ((i % total) + total) % total;
-      track.style.transform = 'translateX(-' + (idx * 100) + '%)';
-      dots.forEach(function (d, j) { d.classList.toggle('is-active', j === idx); });
+      var prev = state.noticeTickerIdx;
+      var idx = ((i % items.length) + items.length) % items.length;
+      if (idx === prev || !document.body.contains(ticker)) return;
+      items.forEach(function (el, j) {
+        el.classList.toggle('is-active', j === idx);
+        el.classList.toggle('is-leaving', j === prev);
+        if (j === idx) el.removeAttribute('aria-hidden'); else el.setAttribute('aria-hidden', 'true');
+      });
+      state.noticeTickerIdx = idx;
     }
     function start() {
-      if (state.noticeCarouselTimer) clearInterval(state.noticeCarouselTimer);
-      state.noticeCarouselTimer = setInterval(function () { if (!paused && !state.sheetOpen) show(idx + 1); }, 4500);
+      if (state.noticeTickerTimer) clearInterval(state.noticeTickerTimer);
+      state.noticeTickerTimer = setInterval(function () {
+        if (hovering || focused || state.sheetOpen || document.hidden) return;
+        if (!document.body.contains(ticker)) { clearInterval(state.noticeTickerTimer); state.noticeTickerTimer = null; return; }
+        show(state.noticeTickerIdx + 1);
+      }, 5000);
     }
-    // 关弹窗时由 closeSheet() 调这个重打满 4.5s 倒计时，避免旧 interval 的相位在关弹窗后
-    // 马上 tick 一次、抢在用户点箭头之前把幻灯片拨走。
-    state.noticeCarouselRestart = start;
-    carousel.querySelectorAll('[data-carousel-nav]').forEach(function (btn) {
-      btn.addEventListener('click', function (e) {
-        e.stopPropagation();
-        if (!guardNav()) return;
-        show(idx + Number(btn.getAttribute('data-carousel-nav')));
-        start();
-      });
-    });
-    dots.forEach(function (d) {
-      d.addEventListener('click', function (e) {
-        e.stopPropagation();
-        if (!guardNav()) return;
-        show(Number(d.getAttribute('data-carousel-dot')));
-        start();
-      });
-    });
-    carousel.addEventListener('mouseenter', function () { paused = true; });
-    carousel.addEventListener('mouseleave', function () { paused = false; });
-    carousel.addEventListener('touchstart', function () { paused = true; }, { passive: true });
-    carousel.addEventListener('touchend', function () { paused = false; }, { passive: true });
-    track.addEventListener('touchstart', function (e) {
-      swiped = false;
-      startX = e.touches[0].clientX;
-    }, { passive: true });
-    track.addEventListener('touchend', function (e) {
-      if (startX == null) return;
-      var dx = e.changedTouches[0].clientX - startX;
-      startX = null;
-      if (Math.abs(dx) > 40) {
-        swiped = true;
-        if (guardNav()) { show(idx + (dx < 0 ? 1 : -1)); start(); }
-      }
-    }, { passive: true });
-    // 滑动后浏览器可能补发一次 click（会误打开公告详情），捕获阶段拦掉；
-    // 若浏览器没补发 click，swiped 会在下一次 touchstart 时复位，不会吞掉正常点按。
-    track.addEventListener('click', function (e) {
-      if (swiped) { e.preventDefault(); e.stopPropagation(); swiped = false; }
-    }, true);
+    state.noticeTickerShow = function (i) { if (i >= 0 && i < items.length) show(i); };
+    // 系统开启「减少动态效果」时不自动滚动，但详情翻页时仍同步停在对应那条
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    state.noticeTickerRestart = start;
+    bar.addEventListener('mouseenter', function () { hovering = true; });
+    bar.addEventListener('mouseleave', function () { hovering = false; start(); });
+    bar.addEventListener('focusin', function () { focused = true; });
+    bar.addEventListener('focusout', function () { focused = false; });
     start();
   }
 
@@ -2408,8 +2571,15 @@
     });
     document.querySelectorAll('[data-action="open-notice"]').forEach(function (el) {
       el.addEventListener('click', function () {
-        var idx = parseInt(el.getAttribute('data-index') || '0', 10);
+        var idx = parseInt(el.getAttribute('data-index') || String(state.noticeTickerIdx || 0), 10);
         openNoticeSheet(isNaN(idx) ? 0 : idx);
+      });
+    });
+    document.querySelectorAll('[data-action="open-notice-list"]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        // 只有 1 条公告时「详情」直接打开这条，不多绕一层列表
+        if ((state.notices || []).length <= 1 && state.noticeTotal <= 1) openNoticeSheet(0);
+        else openNoticeSheet(0, true);
       });
     });
     document.querySelectorAll('[data-copy]').forEach(function (el) {
@@ -2588,7 +2758,7 @@
         location.href = '/';
       });
     }
-    bindNoticeCarousel();
+    bindNoticeTicker();
   }
 
   /* -------------------- Lifecycle -------------------- */
