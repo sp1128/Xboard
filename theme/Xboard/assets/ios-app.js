@@ -388,27 +388,46 @@
     return html.join('');
   }
 
+  // 节点名 → 国旗。节点名自带国旗 emoji 时直接用它（列表里再把名字中的国旗去掉，避免显示两个）；
+  // 英文代码/城市按整词匹配，避免 "Node" 被识别成 DE、"Linode" 被识别成 IN 之类的误判
+  var FLAG_RULES = [
+    ['🇭🇰', /香港|港/, ['HK', 'HKG', 'Hong ?Kong']],
+    ['🇹🇼', /台湾|台北|臺/, ['TW', 'TWN', 'Taiwan', 'Taipei']],
+    ['🇯🇵', /日本|东京|大阪/, ['JP', 'JPN', 'Japan', 'Tokyo', 'Osaka']],
+    ['🇸🇬', /新加坡|狮城/, ['SG', 'SGP', 'Singapore']],
+    ['🇰🇷', /韩国|首尔/, ['KR', 'KOR', 'Korea', 'Seoul']],
+    ['🇺🇸', /美国|洛杉矶|西雅图|圣何塞|纽约|硅谷/, ['US', 'USA', 'United ?States', 'Los ?Angeles', 'Seattle', 'San ?Jose', 'New ?York']],
+    ['🇬🇧', /英国|伦敦/, ['UK', 'GB', 'GBR', 'London']],
+    ['🇩🇪', /德国|法兰克福/, ['DE', 'DEU', 'Germany', 'Frankfurt']],
+    ['🇨🇦', /加拿大|多伦多/, ['CA', 'CAN', 'Canada', 'Toronto']],
+    ['🇮🇳', /印度|孟买/, ['IN', 'IND', 'India', 'Mumbai']],
+    ['🇫🇷', /法国|巴黎/, ['FR', 'FRA', 'France', 'Paris']],
+    ['🇳🇱', /荷兰|阿姆斯特丹/, ['NL', 'NLD', 'Netherlands', 'Amsterdam']],
+    ['🇦🇺', /澳大利亚|澳洲|悉尼/, ['AU', 'AUS', 'Australia', 'Sydney']],
+    ['🇷🇺', /俄罗斯|莫斯科/, ['RU', 'RUS', 'Russia', 'Moscow']],
+    ['🇹🇷', /土耳其|伊斯坦布尔/, ['TR', 'TUR', 'Turkey', 'Istanbul']],
+    ['🇲🇾', /马来西亚|吉隆坡/, ['MYS', 'Malaysia', 'Kuala ?Lumpur']],
+    ['🇹🇭', /泰国|曼谷/, ['TH', 'THA', 'Thailand', 'Bangkok']],
+    ['🇻🇳', /越南|胡志明|河内/, ['VN', 'VNM', 'Vietnam', 'Hanoi']],
+    ['🇵🇭', /菲律宾|马尼拉/, ['PH', 'PHL', 'Philippines', 'Manila']]
+  ].map(function (r) {
+    // 整词：前后不能紧挨英文字母（数字、空格、符号、中文都算边界），如 "HK01"、"香港-HK"、"US 02" 都能识别
+    return { flag: r[0], zh: r[1], en: new RegExp('(^|[^A-Za-z])(' + r[2].join('|') + ')(?=[^A-Za-z]|$)', 'i') };
+  });
+  var FLAG_EMOJI_RE = /[\uD83C][\uDDE6-\uDDFF][\uD83C][\uDDE6-\uDDFF]/;
+
   function flagOf(name) {
     var s = String(name || '');
-    if (/日本|JP|Tokyo|Osaka/i.test(s)) return '🇯🇵';
-    if (/美国|US|Los Angeles|Seattle|San Jose|New York/i.test(s)) return '🇺🇸';
-    if (/香港|HK|Hong Kong/i.test(s)) return '🇭🇰';
-    if (/台湾|TW|Taiwan|Taipei/i.test(s)) return '🇹🇼';
-    if (/新加坡|SG|Singapore/i.test(s)) return '🇸🇬';
-    if (/英国|UK|London|GB/i.test(s)) return '🇬🇧';
-    if (/德国|DE|Frankfurt|Germany/i.test(s)) return '🇩🇪';
-    if (/加拿大|CA|Canada|Toronto/i.test(s)) return '🇨🇦';
-    if (/印度|IN|India|Mumbai/i.test(s)) return '🇮🇳';
-    if (/韩国|KR|Korea|Seoul/i.test(s)) return '🇰🇷';
+    var m = s.match(FLAG_EMOJI_RE);
+    if (m) return m[0];
+    for (var i = 0; i < FLAG_RULES.length; i++) if (FLAG_RULES[i].zh.test(s)) return FLAG_RULES[i].flag;
+    for (var k = 0; k < FLAG_RULES.length; k++) if (FLAG_RULES[k].en.test(s)) return FLAG_RULES[k].flag;
     return '🌐';
   }
-
-  // 手机/平板：触屏为主的设备或窄屏
-  function isMobileLike() {
-    try {
-      if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return true;
-    } catch (e) {}
-    return /Android|iPhone|iPad|iPod|MicroMessenger|Mobile/i.test(navigator.userAgent || '');
+  // 列表显示用的节点名：去掉名字里的国旗 emoji（已经单独显示在左侧）
+  function nodeDisplayName(name) {
+    var out = String(name || '').replace(new RegExp(FLAG_EMOJI_RE.source, 'g'), '').replace(/^[\s\-_|·]+/, '').trim();
+    return out || String(name || '');
   }
 
   /* -------------------- Token & Cookie -------------------- */
@@ -469,6 +488,29 @@
     document.documentElement.classList.toggle('dark', isDark);
     var accent = localStorage.getItem(ACCENT_KEY) || defaultAccentFromConfig();
     document.documentElement.setAttribute('data-sl-accent', accent);
+  }
+
+  // 外观模式：auto（跟随系统）/ light / dark。auto 时系统切换深浅色会实时跟随
+  function themeMode() {
+    var v = localStorage.getItem(THEME_KEY);
+    return v === 'light' || v === 'dark' ? v : 'auto';
+  }
+  function setThemeMode(mode) {
+    if (mode === 'auto') localStorage.removeItem(THEME_KEY);
+    else localStorage.setItem(THEME_KEY, mode);
+    applyAppearance();
+    render();
+  }
+  function watchSystemTheme() {
+    if (!window.matchMedia) return;
+    var mq = window.matchMedia('(prefers-color-scheme: dark)');
+    var onChange = function () {
+      if (themeMode() !== 'auto') return;
+      applyAppearance();
+      render();
+    };
+    if (mq.addEventListener) mq.addEventListener('change', onChange);
+    else if (mq.addListener) mq.addListener(onChange);
   }
 
   function toggleDarkMode() {
@@ -555,21 +597,70 @@
       });
   }
 
+  var sheetReturnFocus = null;
+  var FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+
   function onSheetKeydown(e) {
-    if (e.key === 'Escape') closeSheet();
+    if (e.key === 'Escape') { closeSheet(); return; }
+    // Tab 焦点锁在弹窗内循环，不会跑到背后的页面上
+    if (e.key !== 'Tab') return;
+    var sheet = document.querySelector('#sl-sheet-backdrop .ios-sheet');
+    if (!sheet) return;
+    var items = Array.prototype.filter.call(sheet.querySelectorAll(FOCUSABLE), function (el) { return el.offsetParent !== null; });
+    if (!items.length) { e.preventDefault(); sheet.focus(); return; }
+    var first = items[0], last = items[items.length - 1];
+    var inside = sheet.contains(document.activeElement);
+    if (e.shiftKey && (document.activeElement === first || !inside)) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && (document.activeElement === last || !inside)) { e.preventDefault(); first.focus(); }
+  }
+
+  // 手机底部弹窗：按住顶栏往下拖超过 90px（或快速下滑）关闭，拖得不够就弹回
+  function bindSheetSwipe(backdrop) {
+    var sheet = backdrop.querySelector('.ios-sheet');
+    var head = backdrop.querySelector('.ios-sheet-head');
+    if (!sheet || !head || !window.matchMedia || !window.matchMedia('(max-width: 767px)').matches) return;
+    var startY = 0, startT = 0, dy = 0, dragging = false, pid = null;
+    head.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse' || e.target.closest('button,a,input')) return;
+      dragging = true; pid = e.pointerId; startY = e.clientY; startT = Date.now(); dy = 0;
+      sheet.style.transition = 'none';
+      try { head.setPointerCapture(pid); } catch (err) {}
+    });
+    head.addEventListener('pointermove', function (e) {
+      if (!dragging || e.pointerId !== pid) return;
+      dy = Math.max(0, e.clientY - startY);
+      sheet.style.transform = 'translateY(' + dy + 'px)';
+    });
+    function end(e) {
+      if (!dragging || (e && e.pointerId !== pid)) return;
+      dragging = false;
+      var fast = dy > 40 && dy / Math.max(1, Date.now() - startT) > 0.6;
+      sheet.style.transition = 'transform .22s cubic-bezier(.22, 1, .36, 1)';
+      if (dy > 90 || fast) {
+        sheet.style.transform = 'translateY(100%)';
+        setTimeout(closeSheet, 180);
+      } else {
+        sheet.style.transform = '';
+      }
+    }
+    head.addEventListener('pointerup', end);
+    head.addEventListener('pointercancel', end);
   }
 
   function openSheet(title, bodyHtml, onMount, opts) {
     opts = opts || {};
-    closeSheet();
+    // 连续开弹窗（如订单 → 支付）时保留最初触发的元素，关闭后焦点回到它
+    if (!state.sheetOpen) sheetReturnFocus = document.activeElement;
+    closeSheet(true);
     state.sheetOpen = true;
     var backdrop = document.createElement('div');
     backdrop.id = 'sl-sheet-backdrop';
     backdrop.className = 'ios-sheet-backdrop';
     backdrop.innerHTML =
-      '<div class="ios-sheet' + (opts.wide ? ' ios-sheet-wide' : '') + '" role="dialog" aria-modal="true">' +
+      '<div class="ios-sheet' + (opts.wide ? ' ios-sheet-wide' : '') + '" role="dialog" aria-modal="true" aria-labelledby="sl-sheet-title" tabindex="-1">' +
         '<div class="ios-sheet-head">' +
-          '<strong style="font-size:16px">' + esc(title) + '</strong>' +
+          '<span class="ios-sheet-grabber" aria-hidden="true"></span>' +
+          '<strong id="sl-sheet-title" style="font-size:16px">' + esc(title) + '</strong>' +
           '<button type="button" id="sl-sheet-close" class="ios-btn ios-btn-gray ios-btn-sm">关闭</button>' +
         '</div>' +
         '<div class="ios-sheet-body">' + bodyHtml + '</div>' +
@@ -581,16 +672,24 @@
     });
     backdrop.querySelector('#sl-sheet-close').addEventListener('click', closeSheet);
     window.addEventListener('keydown', onSheetKeydown);
+    bindSheetSwipe(backdrop);
     if (typeof onMount === 'function') onMount(backdrop);
+    // 焦点移进弹窗（不自动聚焦输入框，免得手机上一打开就弹键盘）
+    var sheetEl = backdrop.querySelector('.ios-sheet');
+    if (sheetEl && !sheetEl.contains(document.activeElement)) { try { sheetEl.focus({ preventScroll: true }); } catch (e) { sheetEl.focus(); } }
   }
 
-  function closeSheet() {
+  function closeSheet(keepFocus) {
     if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
     window.removeEventListener('keydown', onSheetKeydown);
     document.body.classList.remove('sl-sheet-open');
     state.sheetOpen = false;
     var el = document.getElementById('sl-sheet-backdrop');
     if (el) el.remove();
+    if (el && keepFocus !== true && sheetReturnFocus && document.body.contains(sheetReturnFocus)) {
+      try { sheetReturnFocus.focus({ preventScroll: true }); } catch (e) {}
+    }
+    if (keepFocus !== true) sheetReturnFocus = null;
     // 关弹窗后把公告条的滚动倒计时重打满，避免刚关掉就立刻切走、用户还没看清当前这条
     if (el && state.noticeTickerRestart) state.noticeTickerRestart();
   }
@@ -703,7 +802,8 @@
       }).catch(function () {}),
       api('user/server/fetch').then(function (r) { state.servers = Array.isArray(r.data) ? r.data : []; }).catch(function () {}),
       api('user/comm/config').then(function (r) { state.userConfig = r.data; }).catch(function () {}),
-      api('user/getStat').then(function (r) { state.stat = r.data; }).catch(function () {})
+      api('user/getStat').then(function (r) { state.stat = r.data; }).catch(function () {}),
+      api('user/stat/getTrafficLog').then(function (r) { state.trafficLogs = Array.isArray(r.data) ? r.data : []; }).catch(function () {})
     ]).then(function () {
       state.dashLoadedAt = Date.now();
     }).finally(function () {
@@ -880,21 +980,30 @@
           '<div style="flex:1;min-width:0"><div style="font-size:14px;font-weight:600">复制订阅链接</div><div class="sl-muted" style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(url) + '</div></div>' +
           '<span class="sl-faint">›</span>' +
         '</div>' +
-        '<a class="ios-row ios-row-clickable" href="shadowrocket://add/sub://' + esc(b64) + '?remark=' + nameEnc + '">' +
-          '<div class="ios-badge-icon" style="background:#5856d6">🚀</div>' +
-          '<div style="flex:1"><div style="font-size:14px;font-weight:600">导入到 Shadowrocket</div><div class="sl-muted" style="font-size:12px">iOS / iPadOS 一键拉起</div></div>' +
-          '<span class="sl-faint">›</span>' +
-        '</a>' +
-        '<a class="ios-row ios-row-clickable" href="clash://install-config?url=' + enc + '&name=' + nameEnc + '">' +
-          '<div class="ios-badge-icon" style="background:var(--ios-green)">💻</div>' +
-          '<div style="flex:1"><div style="font-size:14px;font-weight:600">导入到 Clash Verge / FlClash</div><div class="sl-muted" style="font-size:12px">Windows / macOS / Android</div></div>' +
-          '<span class="sl-faint">›</span>' +
-        '</a>' +
-        '<a class="ios-row ios-row-clickable" href="surge:///install-config?url=' + enc + '">' +
-          '<div class="ios-badge-icon" style="background:var(--ios-orange)">⚡</div>' +
-          '<div style="flex:1"><div style="font-size:14px;font-weight:600">导入到 Surge / Loon</div><div class="sl-muted" style="font-size:12px">Apple 生态专业客户端</div></div>' +
-          '<span class="sl-faint">›</span>' +
-        '</a>' +
+        // 一键导入按当前系统排序：对应客户端放最前并标「推荐」
+        (function () {
+          var pf = userPlatform();
+          var rows = [
+            { best: ['ios'], html: '<a class="ios-row ios-row-clickable" href="shadowrocket://add/sub://' + esc(b64) + '?remark=' + nameEnc + '">' +
+                '<div class="ios-badge-icon" style="background:#5856d6">🚀</div>' +
+                '<div style="flex:1"><div style="font-size:14px;font-weight:600">导入到 Shadowrocket</div><div class="sl-muted" style="font-size:12px">iOS / iPadOS 一键拉起</div></div>' +
+                '<span class="sl-faint">›</span>' +
+              '</a>' },
+            { best: ['windows', 'mac', 'android', 'linux'], html: '<a class="ios-row ios-row-clickable" href="clash://install-config?url=' + enc + '&name=' + nameEnc + '">' +
+                '<div class="ios-badge-icon" style="background:var(--ios-green)">💻</div>' +
+                '<div style="flex:1"><div style="font-size:14px;font-weight:600">导入到 Clash Verge / FlClash</div><div class="sl-muted" style="font-size:12px">Windows / macOS / Android</div></div>' +
+                '<span class="sl-faint">›</span>' +
+              '</a>' },
+            { best: [], html: '<a class="ios-row ios-row-clickable" href="surge:///install-config?url=' + enc + '">' +
+                '<div class="ios-badge-icon" style="background:var(--ios-orange)">⚡</div>' +
+                '<div style="flex:1"><div style="font-size:14px;font-weight:600">导入到 Surge / Loon</div><div class="sl-muted" style="font-size:12px">Apple 生态专业客户端</div></div>' +
+                '<span class="sl-faint">›</span>' +
+              '</a>' }
+          ];
+          rows.forEach(function (r, i) { r.i = i; r.rec = !!pf && r.best.indexOf(pf) !== -1; });
+          rows.sort(function (a, b) { return (b.rec - a.rec) || (a.i - b.i); });
+          return rows.map(function (r) { return r.rec ? r.html.replace('<span class="sl-faint">›</span>', '<span class="ios-pill ios-pill-blue" style="font-size:10.5px">推荐</span><span class="sl-faint">›</span>') : r.html; }).join('');
+        })() +
         '<div class="ios-row ios-row-clickable" data-action="export-yaml">' +
           '<div class="ios-badge-icon" style="background:var(--ios-teal)">↓</div>' +
           '<div style="flex:1"><div style="font-size:14px;font-weight:600">导出配置文件 (StarLink.yaml)</div><div class="sl-muted" style="font-size:12px">Clash Meta 标准 YAML 直接下载</div></div>' +
@@ -1879,6 +1988,10 @@
   }
 
   /* -------------------- View Renderers -------------------- */
+  var EYE_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+  var EYE_OFF_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+  var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
   function renderAuth(mode) {
     var cfg = state.guestConfig || {};
     var tabMode = mode === 'register' ? 'register' : (mode === 'reset-password' ? 'reset' : 'login');
@@ -1891,7 +2004,7 @@
           '<div style="text-align:center;margin-bottom:22px">' +
             '<div class="sl-brand-mark" style="width:54px;height:54px;border-radius:16px;font-size:24px;margin:0 auto 12px;box-shadow:0 10px 26px var(--ios-accent-glow)">✦</div>' +
             '<h1 style="margin:0;font-size:23px;font-weight:700">' + esc(siteTitle()) + '</h1>' +
-            '<p class="sl-muted" style="margin:4px 0 0;font-size:13px">' + (tabMode === 'register' ? '创建你的账号，立即开始连接' : (tabMode === 'reset' ? '通过邮箱验证码重设密码' : '登录进入 iOS 控制台')) + '</p>' +
+            '<p class="sl-muted" style="margin:4px 0 0;font-size:13px">' + (tabMode === 'register' ? '创建你的账号，立即开始连接' : (tabMode === 'reset' ? '通过邮箱验证码重设密码' : '登录后管理订阅、节点和账户')) + '</p>' +
           '</div>' +
           '<div class="ios-seg" style="width:100%;display:grid;grid-template-columns:repeat(3,1fr);margin-bottom:18px">' +
             '<button type="button" data-auth-nav="login" class="' + (tabMode === 'login' ? 'is-active' : '') + '">登录</button>' +
@@ -1900,9 +2013,9 @@
           '</div>' +
           '<form id="sl-auth-form" style="display:grid;gap:12px">' +
             '<div class="ios-group" style="box-shadow:none;border:0.5px solid var(--ios-line)">' +
-              '<div class="ios-row no-inset"><span class="sl-muted" style="width:62px;font-size:13px;flex:none">邮箱</span><input id="sl-auth-email" class="ios-input" type="email" required placeholder="name@example.com" /></div>' +
-              (showEmailCode ? '<div class="ios-row no-inset"><span class="sl-muted" style="width:62px;font-size:13px;flex:none">验证码</span><input id="sl-auth-code" class="ios-input" type="text" placeholder="6位邮箱验证码" /><button type="button" id="sl-send-code" class="ios-btn ios-btn-tinted ios-btn-sm">发送</button></div>' : '') +
-              '<div class="ios-row no-inset"><span class="sl-muted" style="width:62px;font-size:13px;flex:none">' + (tabMode === 'reset' ? '新密码' : '密码') + '</span><input id="sl-auth-pwd" class="ios-input" type="password" required placeholder="' + (tabMode === 'login' ? '输入登录密码' : '至少 8 位字符') + '" /></div>' +
+              '<div class="ios-row no-inset"><span class="sl-muted" style="width:62px;font-size:13px;flex:none">邮箱</span><input id="sl-auth-email" class="ios-input" type="email" required autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false" placeholder="name@example.com" /></div>' +
+              (showEmailCode ? '<div class="ios-row no-inset"><span class="sl-muted" style="width:62px;font-size:13px;flex:none">验证码</span><input id="sl-auth-code" class="ios-input" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="6位邮箱验证码" /><button type="button" id="sl-send-code" class="ios-btn ios-btn-tinted ios-btn-sm">发送</button></div>' : '') +
+              '<div class="ios-row no-inset"><span class="sl-muted" style="width:62px;font-size:13px;flex:none">' + (tabMode === 'reset' ? '新密码' : '密码') + '</span><input id="sl-auth-pwd" class="ios-input" type="password" required autocomplete="' + (tabMode === 'login' ? 'current-password' : 'new-password') + '"' + (tabMode === 'login' ? '' : ' minlength="8"') + ' placeholder="' + (tabMode === 'login' ? '输入登录密码' : '至少 8 位字符') + '" /><button type="button" id="sl-pwd-eye" class="sl-pwd-eye" aria-label="显示密码" aria-pressed="false">' + EYE_ICON + '</button></div>' +
               (tabMode === 'register' ? '<div class="ios-row no-inset"><span class="sl-muted" style="width:62px;font-size:13px;flex:none">邀请码</span><input id="sl-auth-invite" class="ios-input" type="text" value="' + esc(invitePrefill) + '" placeholder="' + (cfg.is_invite_force ? '必填邀请码' : '选填邀请码') + '" /></div>' : '') +
             '</div>' +
             '<button type="submit" id="sl-auth-submit" class="ios-btn ios-btn-primary ios-btn-block" style="margin-top:4px;padding:12px 18px;font-size:15px">' +
@@ -1916,6 +2029,55 @@
         '</div>' +
       '</div>'
     );
+  }
+
+  /* -------------------- 流量柱状图（单序列，强调色） -------------------- */
+  function dayKey(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+
+  // 把流量记录按天汇总（同一天可能有多条不同倍率的记录），返回 [{ key, date, u, d, total }]。
+  // 接口只返回本月数据，所以起点不早于本月 1 日；days 为空时取本月 1 日到今天
+  function trafficByDay(logs, days) {
+    var today = new Date(); today.setHours(0, 0, 0, 0);
+    var monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+    var start = days ? new Date(today.getTime() - (days - 1) * 86400000) : monthStart;
+    if (start < monthStart) start = monthStart;
+    var map = {};
+    (logs || []).forEach(function (l) {
+      var ts = Number(l.record_at); if (!ts) return;
+      var k = dayKey(new Date(ts > 1e12 ? ts : ts * 1000));
+      var row = map[k] || (map[k] = { u: 0, d: 0 });
+      row.u += Number(l.u) || 0; row.d += Number(l.d) || 0;
+    });
+    var out = [];
+    for (var t = new Date(start); t <= today; t = new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1)) {
+      var key = dayKey(t); var r = map[key] || { u: 0, d: 0 };
+      out.push({ key: key, date: new Date(t), u: r.u, d: r.d, total: r.u + r.d });
+    }
+    return out;
+  }
+
+  // 柱状图：柱顶圆角、柱间留缝，悬停/聚焦显示当天数值；只标注最高那天，其余靠悬停提示
+  function trafficBarsHtml(rows, height, labelEvery) {
+    if (!rows.length) return '';
+    var max = 0, maxIdx = -1;
+    rows.forEach(function (r, i) { if (r.total > max) { max = r.total; maxIdx = i; } });
+    var todayKey = dayKey(new Date());
+    return '<div class="sl-bars" style="height:' + height + 'px" role="list" aria-label="每日流量">' +
+      rows.map(function (r, i) {
+        // 按百分比画在柱区里，最高那根占 82%，上方留出峰值标注的位置
+        var pctH = max > 0 ? (r.total > 0 ? Math.max(3, r.total / max * 82) : 0) : 0;
+        var label = (r.date.getMonth() + 1) + '/' + r.date.getDate();
+        var tip = label + ' · ' + gb(r.total) + '（↑' + gb(r.u) + ' ↓' + gb(r.d) + '）';
+        var showLabel = !labelEvery || i === rows.length - 1 || i % labelEvery === 0;
+        return '<div class="sl-bar' + (r.key === todayKey ? ' is-today' : '') + '" role="listitem" tabindex="0" data-tip="' + esc(tip) + '" aria-label="' + esc(tip) + '">' +
+          '<div class="sl-bar-track">' +
+            (i === maxIdx && max > 0 ? '<span class="sl-bar-peak sl-tabular" style="bottom:calc(' + pctH.toFixed(1) + '% + 2px)">' + esc(gb(r.total)) + '</span>' : '') +
+            '<i style="height:' + pctH.toFixed(1) + '%"></i>' +
+          '</div>' +
+          '<span class="sl-bar-x' + (showLabel ? '' : ' is-hidden') + '">' + (r.key === todayKey ? '今天' : label) + '</span>' +
+        '</div>';
+      }).join('') +
+    '</div>';
   }
 
   function renderDashboard() {
@@ -2047,15 +2209,18 @@
           // Traffic Breakdown
           '<div class="ios-card ios-card-pad" style="display:flex;flex-direction:column;justify-content:space-between">' +
             '<div style="display:flex;justify-content:space-between;align-items:center">' +
-              '<strong style="font-size:15px">流量使用</strong>' +
+              '<strong style="font-size:15px">每日流量</strong>' +
               '<a href="#/traffic" class="sl-accent" style="font-size:12.5px;text-decoration:none">明细 ›</a>' +
             '</div>' +
-            '<div style="display:grid;gap:12px;margin:16px 0;font-size:13.5px">' +
-              '<div style="display:flex;justify-content:space-between"><span class="sl-muted">● 上行流量</span><strong class="sl-tabular">' + gb(s.u) + '</strong></div>' +
-              '<div style="display:flex;justify-content:space-between"><span class="sl-muted">● 下行流量</span><strong class="sl-tabular">' + gb(s.d) + '</strong></div>' +
-              '<div style="display:flex;justify-content:space-between"><span class="sl-muted">● 总计已用</span><strong class="sl-tabular" style="color:var(--ios-accent)">' + gb(used) + '</strong></div>' +
-            '</div>' +
-            '<div class="sl-muted sl-tabular" style="font-size:12px;padding:8px 12px;border-radius:12px;background:var(--ios-fill-2)">剩余可用 <strong style="color:var(--ios-text)">' + gb(remain) + '</strong></div>' +
+            // 订阅卡已经有已用/剩余/总量，这里改为近 7 天每日用量，避免重复
+            (function () {
+              var week = trafficByDay(state.trafficLogs, 7);
+              var weekTotal = week.reduce(function (a, r) { return a + r.total; }, 0);
+              return '<div class="sl-muted" style="font-size:12px;margin-top:10px">近 ' + week.length + ' 天 · 共 <strong class="sl-tabular" style="color:var(--ios-text)">' + gb(weekTotal) + '</strong></div>' +
+                (weekTotal > 0 ? '<div style="margin:12px 0 10px">' + trafficBarsHtml(week, 92) + '</div>'
+                  : '<div class="sl-muted" style="font-size:12.5px;padding:26px 0;text-align:center">近几天还没有流量记录</div>');
+            })() +
+            '<div class="sl-muted sl-tabular" style="font-size:12px;display:flex;justify-content:space-between;gap:8px;padding:8px 12px;border-radius:12px;background:var(--ios-fill-2)"><span>本期 ↑ ' + gb(s.u) + '</span><span>↓ ' + gb(s.d) + '</span></div>' +
           '</div>' +
 
           // Invite Summary
@@ -2117,7 +2282,7 @@
               (servers.length ? servers.map(function (srv) {
                 return '<div class="ios-row">' +
                   '<span style="font-size:20px">' + flagOf(srv.name) + '</span>' +
-                  '<div style="flex:1;min-width:0"><div style="font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(srv.name) + '</div>' +
+                  '<div style="flex:1;min-width:0"><div style="font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(nodeDisplayName(srv.name)) + '</div>' +
                   '<div class="sl-muted" style="font-size:12px">' + esc(String(srv.type || '').toUpperCase()) + ' · ' + esc(srv.rate || '1.0') + 'x 倍率</div></div>' +
                   '<span class="ios-pill ' + (srv.is_online ? 'ios-pill-green' : 'ios-pill-red') + '">' + (srv.is_online ? '● 在线' : '● 离线') + '</span>' +
                 '</div>';
@@ -2127,22 +2292,45 @@
         '</div>' +
 
         '<div>' +
-          '<div class="ios-section-title">客户端下载</div>' +
+          '<div class="ios-section-title">客户端下载' + (PLATFORM_NAME[userPlatform()] ? ' · 已为你的 ' + PLATFORM_NAME[userPlatform()] + ' 推荐' : '') + '</div>' +
           '<div class="sl-grid-4">' +
-            clientCard('Shadowrocket', 'iOS / iPadOS', 'https://apps.apple.com/us/app/shadowrocket/id932747118', '🚀', 'linear-gradient(135deg,#007aff,#5856d6)') +
-            clientCard('Clash Verge', 'Windows / macOS', 'https://github.com/clash-verge-rev/clash-verge-rev/releases', '💻', 'linear-gradient(135deg,#34c759,#0099b8)') +
-            clientCard('FlClash', '全平台通用', 'https://github.com/chen08209/FlClash/releases', '📱', 'linear-gradient(135deg,#ff9500,#ff3b30)') +
-            clientCard('v2rayNG', 'Android 轻量', 'https://github.com/2dust/v2rayNG/releases', '⚡', 'linear-gradient(135deg,#af52de,#5856d6)') +
+            sortedClients().map(function (c) { return clientCard(c.name, c.sub, c.url, c.emoji, c.grad, c.recommended); }).join('') +
           '</div>' +
         '</div>' +
       '</div>'
     );
   }
 
-  function clientCard(name, sub, url, emoji, grad) {
-    return '<a class="ios-card ios-card-pad" href="' + esc(url) + '" target="_blank" rel="noopener" style="display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit">' +
-      '<div style="width:42px;height:42px;border-radius:12px;background:' + grad + ';display:grid;place-items:center;font-size:19px;flex:none">' + emoji + '</div>' +
-      '<div style="min-width:0"><div style="font-size:14px;font-weight:700">' + esc(name) + '</div><div class="sl-muted" style="font-size:11.5px">' + esc(sub) + '</div></div>' +
+  // 用户当前系统：ios / android / windows / mac / linux / ''（识别不出）
+  function userPlatform() {
+    var ua = navigator.userAgent || '';
+    if (/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)) return 'ios';
+    if (/Android/i.test(ua)) return 'android';
+    if (/Windows/i.test(ua)) return 'windows';
+    if (/Macintosh|Mac OS X/i.test(ua)) return 'mac';
+    if (/Linux|X11/i.test(ua)) return 'linux';
+    return '';
+  }
+  var PLATFORM_NAME = { ios: 'iPhone / iPad', android: 'Android', windows: 'Windows', mac: 'Mac', linux: 'Linux' };
+  var CLIENTS = [
+    { name: 'Shadowrocket', sub: 'iOS / iPadOS', url: 'https://apps.apple.com/us/app/shadowrocket/id932747118', emoji: '🚀', grad: 'linear-gradient(135deg,#007aff,#5856d6)', best: ['ios'] },
+    { name: 'Clash Verge', sub: 'Windows / macOS', url: 'https://github.com/clash-verge-rev/clash-verge-rev/releases', emoji: '💻', grad: 'linear-gradient(135deg,#34c759,#0099b8)', best: ['windows', 'mac', 'linux'] },
+    { name: 'FlClash', sub: '全平台通用', url: 'https://github.com/chen08209/FlClash/releases', emoji: '📱', grad: 'linear-gradient(135deg,#ff9500,#ff3b30)', best: ['android'] },
+    { name: 'v2rayNG', sub: 'Android 轻量', url: 'https://github.com/2dust/v2rayNG/releases', emoji: '⚡', grad: 'linear-gradient(135deg,#af52de,#5856d6)', best: [] }
+  ];
+  // 当前系统对应的客户端排第一并标「推荐」，其余保持原顺序
+  function sortedClients() {
+    var pf = userPlatform();
+    var list = CLIENTS.map(function (c, i) { return { c: c, i: i, rec: !!pf && c.best.indexOf(pf) !== -1 }; });
+    list.sort(function (a, b) { return (b.rec - a.rec) || (a.i - b.i); });
+    return list.map(function (x) { var o = {}; for (var k in x.c) o[k] = x.c[k]; o.recommended = x.rec; return o; });
+  }
+
+  function clientCard(name, sub, url, emoji, grad, recommended) {
+    return '<a class="ios-card ios-card-pad sl-client-card' + (recommended ? ' is-recommended' : '') + '" href="' + esc(url) + '" target="_blank" rel="noopener">' +
+      '<div class="sl-client-icon" style="background:' + grad + '">' + emoji + '</div>' +
+      '<div style="min-width:0;flex:1"><div class="sl-client-name">' + esc(name) + '</div>' +
+        '<div class="sl-muted" style="font-size:11.5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">' + esc(sub) + (recommended ? '<span class="ios-pill ios-pill-blue sl-client-rec">推荐</span>' : '') + '</div></div>' +
     '</a>';
   }
 
@@ -2205,7 +2393,7 @@
       return '<div class="ios-row">' +
         '<span style="font-size:22px">' + flagOf(s.name) + '</span>' +
         '<div style="flex:1;min-width:0">' +
-          '<div style="font-size:14.5px;font-weight:600">' + esc(s.name) + '</div>' +
+          '<div style="font-size:14.5px;font-weight:600">' + esc(nodeDisplayName(s.name)) + '</div>' +
           '<div class="sl-muted" style="font-size:12px">' + esc(String(s.type || '').toUpperCase()) + ' · ' + esc(s.rate || '1.0') + 'x 倍率' + esc(tags) + '</div>' +
         '</div>' +
         '<span class="ios-pill ' + (s.is_online ? 'ios-pill-green' : 'ios-pill-red') + '">' + (s.is_online ? '● 在线' : '● 离线') + '</span>' +
@@ -2355,6 +2543,15 @@
           '<h2 class="sl-view-title" style="margin:0;font-size:22px;font-weight:700">本月流量明细</h2>' +
           '<button type="button" data-action="go-back" class="ios-btn ios-btn-gray ios-btn-sm">返回</button>' +
         '</div>' +
+        (list.length ? (function () {
+          var month = trafficByDay(list);
+          var sum = month.reduce(function (a, r) { return a + r.total; }, 0);
+          return '<div class="ios-card ios-card-pad">' +
+            '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><strong style="font-size:15px">本月每日流量</strong><span class="sl-muted sl-tabular" style="font-size:12.5px">合计 ' + gb(sum) + '</span></div>' +
+            '<div style="margin-top:14px">' + trafficBarsHtml(month, 120, month.length > 10 ? 5 : 0) + '</div>' +
+            '<div class="sl-faint" style="font-size:11.5px;margin-top:8px">按节点实际上下行统计（未乘倍率）；悬停或点按柱子查看当天数值</div>' +
+          '</div>';
+        })() : '') +
         '<div class="ios-group">' +
           (list.length ? list.map(function (l) {
             var totalDay = (Number(l.u) || 0) + (Number(l.d) || 0);
@@ -2432,10 +2629,15 @@
 
         // Appearance Group
         '<div><div class="ios-section-title">外观与提醒</div><div class="ios-group">' +
-          '<div class="ios-row">' +
+          '<div class="ios-row" style="flex-wrap:wrap;row-gap:8px">' +
             '<div class="ios-badge-icon" style="background:#1c1c1e">' + (isDark ? '🌙' : '☀️') + '</div>' +
-            '<div style="flex:1"><div style="font-size:14.5px;font-weight:500">深色模式</div><div class="sl-muted" style="font-size:12px">随 iOS 质感自动/手动切换</div></div>' +
-            '<button type="button" id="sl-dark-switch" class="ios-switch ' + (isDark ? 'is-on' : '') + '" aria-label="切换深色模式"></button>' +
+            '<div style="flex:1;min-width:120px"><div style="font-size:14.5px;font-weight:500">外观</div><div class="sl-muted" style="font-size:12px">' + (themeMode() === 'auto' ? '跟随系统，当前为' + (isDark ? '深色' : '浅色') : '已固定为' + (isDark ? '深色' : '浅色')) + '</div></div>' +
+            '<div class="ios-seg" role="radiogroup" aria-label="外观模式">' +
+              [['auto', '跟随系统'], ['light', '浅色'], ['dark', '深色']].map(function (m) {
+                var on = themeMode() === m[0];
+                return '<button type="button" role="radio" aria-checked="' + on + '" data-theme-mode="' + m[0] + '" class="' + (on ? 'is-active' : '') + '">' + m[1] + '</button>';
+              }).join('') +
+            '</div>' +
           '</div>' +
           '<div class="ios-row">' +
             '<div class="ios-badge-icon" style="background:var(--ios-accent)">🎨</div>' +
@@ -2443,19 +2645,20 @@
             '<div style="display:flex;gap:8px">' +
               ['blue', 'indigo', 'teal', 'purple'].map(function (c) {
                 var colorMap = { blue: '#007aff', indigo: '#5856d6', teal: '#0099b8', purple: '#af52de' };
-                return '<button type="button" data-pick-accent="' + c + '" style="width:22px;height:22px;border-radius:50%;border:2px solid ' + (accent === c ? 'var(--ios-text)' : 'transparent') + ';background:' + colorMap[c] + ';cursor:pointer"></button>';
+                var nameMap = { blue: '蓝色', indigo: '靛蓝', teal: '青色', purple: '紫色' };
+                return '<button type="button" data-pick-accent="' + c + '" aria-label="强调色：' + nameMap[c] + '" aria-pressed="' + (accent === c) + '" style="width:22px;height:22px;border-radius:50%;border:2px solid ' + (accent === c ? 'var(--ios-text)' : 'transparent') + ';background:' + colorMap[c] + ';cursor:pointer"></button>';
               }).join('') +
             '</div>' +
           '</div>' +
           '<div class="ios-row">' +
             '<div class="ios-badge-icon" style="background:var(--ios-orange)">🔔</div>' +
             '<div style="flex:1"><div style="font-size:14.5px;font-weight:500">到期邮件提醒</div></div>' +
-            '<button type="button" data-pref="remind_expire" class="ios-switch ' + (info.remind_expire ? 'is-on' : '') + '"></button>' +
+            '<button type="button" data-pref="remind_expire" role="switch" aria-checked="' + !!info.remind_expire + '" aria-label="到期邮件提醒" class="ios-switch ' + (info.remind_expire ? 'is-on' : '') + '"></button>' +
           '</div>' +
           '<div class="ios-row">' +
             '<div class="ios-badge-icon" style="background:var(--ios-orange)">📶</div>' +
             '<div style="flex:1"><div style="font-size:14.5px;font-weight:500">流量耗尽邮件提醒</div></div>' +
-            '<button type="button" data-pref="remind_traffic" class="ios-switch ' + (info.remind_traffic ? 'is-on' : '') + '"></button>' +
+            '<button type="button" data-pref="remind_traffic" role="switch" aria-checked="' + !!info.remind_traffic + '" aria-label="流量耗尽邮件提醒" class="ios-switch ' + (info.remind_traffic ? 'is-on' : '') + '"></button>' +
           '</div>' +
         '</div></div>' +
 
@@ -2777,11 +2980,25 @@
     var themeBtn = document.getElementById('sl-auth-theme');
     if (themeBtn) themeBtn.addEventListener('click', toggleDarkMode);
 
+    var eye = document.getElementById('sl-pwd-eye');
+    if (eye) {
+      eye.addEventListener('click', function () {
+        var pwd = document.getElementById('sl-auth-pwd');
+        var show = pwd.type === 'password';
+        pwd.type = show ? 'text' : 'password';
+        eye.innerHTML = show ? EYE_OFF_ICON : EYE_ICON;
+        eye.setAttribute('aria-pressed', String(show));
+        eye.setAttribute('aria-label', show ? '隐藏密码' : '显示密码');
+      });
+    }
+
     var sendBtn = document.getElementById('sl-send-code');
     if (sendBtn) {
       sendBtn.addEventListener('click', function () {
-        var email = document.getElementById('sl-auth-email').value.trim();
-        if (!email) { toast('请先输入邮箱地址', true); return; }
+        var emailEl = document.getElementById('sl-auth-email');
+        var email = emailEl.value.trim();
+        if (!email) { toast('请先输入邮箱地址', true); emailEl.focus(); return; }
+        if (!EMAIL_RE.test(email)) { toast('邮箱格式不正确', true); emailEl.focus(); return; }
         sendBtn.disabled = true;
         api('passport/comm/sendEmailVerify', { method: 'POST', noAuth: true, body: { email: email } }).then(function () {
           toast('验证码已发送，请查收邮件');
@@ -2807,6 +3024,10 @@
         var codeEl = document.getElementById('sl-auth-code');
         var invEl = document.getElementById('sl-auth-invite');
         var btn = document.getElementById('sl-auth-submit');
+        // 提交前先在前端校验，省一次请求，也让错误提示更具体
+        if (!EMAIL_RE.test(email)) { toast('邮箱格式不正确', true); document.getElementById('sl-auth-email').focus(); return; }
+        if (state.route !== 'login' && password.length < 8) { toast('密码至少需要 8 位', true); document.getElementById('sl-auth-pwd').focus(); return; }
+        if (codeEl && state.route === 'reset-password' && !codeEl.value.trim()) { toast('请输入邮箱验证码', true); codeEl.focus(); return; }
         btn.disabled = true;
 
         var endpoint = 'passport/auth/login';
@@ -3070,8 +3291,9 @@
     // Profile
     var giftBtn = document.getElementById('sl-gift-btn');
     if (giftBtn) giftBtn.addEventListener('click', openGiftCardSheet);
-    var darkSw = document.getElementById('sl-dark-switch');
-    if (darkSw) darkSw.addEventListener('click', toggleDarkMode);
+    document.querySelectorAll('[data-theme-mode]').forEach(function (b) {
+      b.addEventListener('click', function () { setThemeMode(b.getAttribute('data-theme-mode')); });
+    });
     document.querySelectorAll('[data-pick-accent]').forEach(function (b) {
       b.addEventListener('click', function () { setAccent(b.getAttribute('data-pick-accent')); });
     });
@@ -3223,6 +3445,7 @@
 
   function boot() {
     applyAppearance();
+    watchSystemTheme();
     try {
       var sp = new URLSearchParams(location.search);
       var code = sp.get('code');
