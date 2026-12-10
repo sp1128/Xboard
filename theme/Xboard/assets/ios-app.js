@@ -23,6 +23,9 @@
     ['reset_price', '重置流量包', '次']
   ];
 
+  // 各周期对应的月数，用于结算页显示折合月价和优惠比例
+  var PERIOD_MONTHS = { quarter_price: 3, half_year_price: 6, year_price: 12, two_year_price: 24, three_year_price: 36 };
+
   var ORDER_STATUS = {
     0: ['待支付', 'ios-pill-orange'],
     1: ['开通中', 'ios-pill-blue'],
@@ -80,6 +83,8 @@
     knowledgeSearch: '',
     selectedNotice: 0,
     loadingRoute: false,
+    routeError: null,
+    dashLoadedAt: 0,
     pollTimer: null,
     noticeTotal: 0,
     noticePage: 1,
@@ -699,10 +704,45 @@
       api('user/server/fetch').then(function (r) { state.servers = Array.isArray(r.data) ? r.data : []; }).catch(function () {}),
       api('user/comm/config').then(function (r) { state.userConfig = r.data; }).catch(function () {}),
       api('user/getStat').then(function (r) { state.stat = r.data; }).catch(function () {})
-    ]).finally(function () {
+    ]).then(function () {
+      state.dashLoadedAt = Date.now();
+    }).finally(function () {
       dashboardInFlight = null;
     });
     return dashboardInFlight;
+  }
+
+  // 该路由是否已有可直接显示的缓存数据：有就先渲染缓存、后台刷新，没有才显示骨架屏
+  function hasRouteData(route) {
+    if (route === 'dashboard') return !!state.sub;
+    if (route === 'plan') return !!(state.sub && state.plans);
+    if (route === 'node') return state.servers != null;
+    if (route === 'order') return state.orders != null;
+    if (route === 'ticket') return state.tickets != null;
+    if (route === 'invite') return !!(state.sub && state.invite && state.inviteDetails);
+    if (route === 'traffic') return !!(state.sub && state.trafficLogs);
+    if (route === 'knowledge') return state.knowledge != null;
+    if (route === 'profile') return !!(state.sub && state.sessions);
+    return false;
+  }
+
+  var DASH_STALE_MS = 60 * 1000;          // 切回首页时超过 1 分钟就后台刷新一次
+  var DASH_AUTO_REFRESH_MS = 5 * 60 * 1000; // 停在页面上时每 5 分钟刷新一次（页面在后台时不刷）
+
+  // 后台刷新完成后重渲染当前页；用户正在页面里的输入框打字时不打断，等下次再刷
+  function softRender(route) {
+    if (state.route !== route || state.loadingRoute) return;
+    var ae = document.activeElement;
+    var app = document.getElementById('app');
+    if (ae && app && app.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
+    var y = window.scrollY;
+    render();
+    if (y && window.scrollTo) window.scrollTo(0, y);
+  }
+
+  function refreshDashboardInBackground() {
+    if (dashboardInFlight || !getToken()) return;
+    loadDashboardData(true).then(function () { softRender(state.route); }).catch(function () {});
   }
 
   function loadRouteData(route) {
@@ -710,7 +750,9 @@
     if (route === 'plan') {
       return Promise.all([
         loadDashboardData(false),
-        api('user/plan/fetch').then(function (r) { state.plans = Array.isArray(r.data) ? r.data : []; })
+        api('user/plan/fetch').then(function (r) { state.plans = Array.isArray(r.data) ? r.data : []; }),
+        // 顺带拉订单列表，套餐页顶部提示未支付订单
+        api('user/order/fetch').then(function (r) { state.orders = Array.isArray(r.data) ? r.data : []; }).catch(function () {})
       ]);
     }
     if (route === 'node') {
@@ -1123,9 +1165,16 @@
         '<div class="sl-period-grid" style="margin-bottom:14px">' +
           available.map(function (p) {
             var active = p[0] === selectedPeriod;
+            // 多月周期：显示折合月价；有月付价时再算相对月付省了多少
+            var months = PERIOD_MONTHS[p[0]];
+            var perMonth = months ? Number(plan[p[0]]) / months : null;
+            var monthly = Number(plan.month_price);
+            var save = (months && plan.month_price != null && monthly > 0) ? Math.round((1 - perMonth / monthly) * 100) : 0;
             return '<button type="button" class="sl-period-pill ' + (active ? 'is-active' : '') + '" data-period="' + esc(p[0]) + '">' +
-              '<div style="font-size:12px;color:var(--ios-muted)">' + esc(p[1]) + '</div>' +
+              '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:12px;color:var(--ios-muted)"><span>' + esc(p[1]) + '</span>' +
+                (save >= 1 ? '<span class="sl-period-save">省 ' + save + '%</span>' : '') + '</div>' +
               '<div class="sl-tabular" style="font-size:16px;font-weight:700;margin-top:2px;color:' + (active ? 'var(--ios-accent)' : 'var(--ios-text)') + '">' + money(plan[p[0]]) + '</div>' +
+              (perMonth != null ? '<div class="sl-muted sl-tabular" style="font-size:11px;margin-top:1px">折合 ' + money(Math.round(perMonth)) + '/月</div>' : '') +
             '</button>';
           }).join('') +
         '</div>' +
@@ -1156,8 +1205,11 @@
       return (
         '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px">' +
           '<div>' +
-            '<div class="sl-muted" style="font-size:11.5px">预估金额</div>' +
-            '<strong class="sl-tabular" style="font-size:22px;color:var(--ios-accent)">' + money(finalAmt) + '</strong>' +
+            '<div class="sl-muted" style="font-size:11.5px">预估金额' + (finalAmt < base ? ' · 已优惠 ' + money(base - finalAmt) : '') + '</div>' +
+            '<div style="display:flex;align-items:baseline;gap:6px">' +
+              '<strong class="sl-tabular" style="font-size:22px;color:var(--ios-accent)">' + money(finalAmt) + '</strong>' +
+              (finalAmt < base ? '<del class="sl-muted sl-tabular" style="font-size:13px">' + money(base) + '</del>' : '') +
+            '</div>' +
           '</div>' +
           '<button type="button" id="sl-order-submit" class="ios-btn ios-btn-primary" style="flex:1;max-width:240px">提交订单并支付</button>' +
         '</div>'
@@ -1550,34 +1602,58 @@
     });
   }
 
+  // 工单消息：纯文本转义后把 http(s) 链接变成可点链接（气泡本身 white-space: pre-wrap，换行原样保留）
+  function linkifyText(raw) {
+    var html = esc(raw == null ? '' : String(raw));
+    return html.replace(/(^|[\s(（\[【：:])(https?:\/\/[^\s<>"'）】，。；]+)/g, function (_, pre, url) {
+      var trail = '';
+      var m = url.match(/[.,;:!?)\]]+$/);
+      if (m) { trail = m[0]; url = url.slice(0, -trail.length); }
+      return pre + '<a href="' + url + '" target="_blank" rel="noopener noreferrer">' + url + '</a>' + trail;
+    });
+  }
+
+  function ticketBubbleHtml(m) {
+    return '<div class="ios-msg-bubble ' + (m.is_me ? 'ios-msg-me' : 'ios-msg-staff') + '">' +
+      '<div>' + linkifyText(m.message) + '</div>' +
+      '<div style="font-size:10px;opacity:.7;margin-top:4px">' + fmtDate(m.created_at, true) + '</div>' +
+    '</div>';
+  }
+
   function openTicketChatSheet(ticketId) {
     openSheet('工单对话', '<div class="sl-muted" style="text-align:center;padding:24px">加载对话中...</div>');
     api('user/ticket/fetch?id=' + encodeURIComponent(ticketId)).then(function (r) {
       var t = r.data;
       var msgs = Array.isArray(t.message) ? t.message : [];
       var closed = Number(t.status) === 1;
+      var isMac = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || '');
       var html =
-        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">' +
-          '<div style="font-size:15px;font-weight:700">' + esc(t.subject) + '</div>' +
-          (closed ? '<span class="ios-pill ios-pill-gray">已关闭</span>' : '<button type="button" id="sl-tk-close" class="ios-btn ios-btn-danger ios-btn-sm">关闭工单</button>') +
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px">' +
+          '<div style="font-size:15px;font-weight:700;min-width:0;overflow-wrap:anywhere">' + esc(t.subject) + '</div>' +
+          (closed ? '<span class="ios-pill ios-pill-gray">已关闭</span>' : '<button type="button" id="sl-tk-close" class="ios-btn ios-btn-danger ios-btn-sm" style="flex:none">关闭工单</button>') +
         '</div>' +
-        '<div class="ios-msg-list" style="margin-bottom:16px">' +
-          msgs.map(function (m) {
-            return '<div class="ios-msg-bubble ' + (m.is_me ? 'ios-msg-me' : 'ios-msg-staff') + '">' +
-              '<div>' + esc(m.message) + '</div>' +
-              '<div style="font-size:10px;opacity:.7;margin-top:4px">' + fmtDate(m.created_at, true) + '</div>' +
-            '</div>';
-          }).join('') +
+        '<div class="ios-msg-list" id="sl-tk-msgs">' + msgs.map(ticketBubbleHtml).join('') + '</div>';
+      var footHtml = closed ? '' :
+        '<div class="sl-tk-compose">' +
+          '<textarea id="sl-tk-reply" class="ios-field-box" rows="1" placeholder="输入回复内容…" aria-label="回复内容"></textarea>' +
+          '<button type="button" id="sl-tk-send" class="ios-btn ios-btn-primary">发送</button>' +
         '</div>' +
-        (closed ? '' :
-          '<div style="display:flex;gap:8px;padding-top:10px;border-top:0.5px solid var(--ios-line)">' +
-            '<input id="sl-tk-reply" class="ios-field-box" placeholder="输入回复内容..." />' +
-            '<button type="button" id="sl-tk-send" class="ios-btn ios-btn-primary">发送</button>' +
-          '</div>');
+        '<div class="sl-faint sl-tk-hint">' + (isMac ? '⌘' : 'Ctrl') + ' + Enter 发送，Enter 换行</div>';
 
       var backdrop = document.getElementById('sl-sheet-backdrop');
       if (!backdrop) return;
-      backdrop.querySelector('.ios-sheet-body').innerHTML = html;
+      var sheet = backdrop.querySelector('.ios-sheet');
+      var body = backdrop.querySelector('.ios-sheet-body');
+      body.innerHTML = html;
+      // 输入框放在弹窗底栏，长对话滚动时一直可见
+      if (footHtml) {
+        var foot = document.createElement('div');
+        foot.className = 'ios-sheet-foot';
+        foot.innerHTML = footHtml;
+        sheet.appendChild(foot);
+      }
+      function scrollToBottom() { body.scrollTop = body.scrollHeight; }
+      scrollToBottom();
 
       var closeBtn = backdrop.querySelector('#sl-tk-close');
       if (closeBtn) {
@@ -1591,14 +1667,31 @@
         });
       }
       var sendBtn = backdrop.querySelector('#sl-tk-send');
-      if (sendBtn) {
-        sendBtn.addEventListener('click', function () {
-          var msg = backdrop.querySelector('#sl-tk-reply').value.trim();
-          if (!msg) return;
-          runBusy(sendBtn, '发送中', function () { return api('user/ticket/reply', { method: 'POST', body: { id: t.id, message: msg } }).then(function () {
-            toast('已回复');
-            openTicketChatSheet(t.id);
-          }); });
+      var input = backdrop.querySelector('#sl-tk-reply');
+      if (sendBtn && input) {
+        var autoSize = function () {
+          input.style.height = 'auto';
+          input.style.height = Math.min(input.scrollHeight + 2, 160) + 'px';
+        };
+        input.addEventListener('input', autoSize);
+        var send = function () {
+          var msg = input.value.trim();
+          if (!msg) { input.focus(); return; }
+          runBusy(sendBtn, '发送中', function () {
+            return api('user/ticket/reply', { method: 'POST', body: { id: t.id, message: msg } }).then(function () {
+              // 发送成功直接把消息追加到对话里，不再整窗重载；失败时输入内容保留
+              var list = backdrop.querySelector('#sl-tk-msgs');
+              if (list) list.insertAdjacentHTML('beforeend', ticketBubbleHtml({ is_me: true, message: msg, created_at: Math.floor(Date.now() / 1000) }));
+              input.value = '';
+              autoSize();
+              scrollToBottom();
+              if (state.route === 'ticket') loadRouteData('ticket').then(function () { softRender('ticket'); }, function () {}); // 列表的「待回复」状态同步刷新
+            });
+          });
+        };
+        sendBtn.addEventListener('click', send);
+        input.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); send(); }
         });
       }
     }).catch(function (e) {
@@ -1616,8 +1709,33 @@
           '<button type="button" id="sl-gc-check" class="ios-btn ios-btn-tinted" style="flex:1">查询预览</button>' +
           '<button type="button" id="sl-gc-redeem" class="ios-btn ios-btn-primary" style="flex:1">立即兑换</button>' +
         '</div>' +
+        '<div id="sl-gc-history"></div>' +
       '</div>';
+    function historyHtml() {
+      var list = Array.isArray(state.giftHistory) ? state.giftHistory : null;
+      if (list === null) return '<div class="ios-section-title" style="margin-top:6px">兑换记录</div><div class="sl-muted" style="font-size:12.5px;padding:4px">加载中…</div>';
+      if (!list.length) return '';
+      return '<div class="ios-section-title" style="margin-top:6px">兑换记录</div><div class="ios-group">' +
+        list.slice(0, 20).map(function (h) {
+          return '<div class="ios-row no-inset"><div style="flex:1;min-width:0">' +
+            '<div style="font-size:14px;font-weight:600">' + esc(h.template_name || '礼品卡') + (h.template_type_name ? ' <span class="ios-pill ios-pill-gray" style="font-size:10.5px">' + esc(h.template_type_name) + '</span>' : '') + '</div>' +
+            '<div class="sl-muted sl-tabular" style="font-size:12px">' + esc(h.code || '') + ' · ' + fmtDate(h.created_at, true) + '</div>' +
+          '</div></div>';
+        }).join('') + '</div>';
+    }
+    function paintHistory(root) {
+      var box = root.querySelector('#sl-gc-history');
+      if (box) box.innerHTML = historyHtml();
+    }
     openSheet('礼品卡兑换', html, function (root) {
+      paintHistory(root);
+      if (state.giftHistory == null) {
+        api('user/gift-card/history').then(function (r) {
+          state.giftHistory = Array.isArray(r.data) ? r.data : [];
+        }).catch(function () { state.giftHistory = []; }).then(function () {
+          if (document.body.contains(root)) paintHistory(root);
+        });
+      }
       root.querySelector('#sl-gc-check').addEventListener('click', function () {
         var code = root.querySelector('#sl-gc-code').value.trim();
         if (!code) { toast('请输入兑换码', true); return; }
@@ -2045,6 +2163,7 @@
             '<button type="button" data-plan-filter="onetime" class="' + (state.planFilter === 'onetime' ? 'is-active' : '') + '">一次性/流量</button>' +
           '</div>' +
         '</div>' +
+        pendingOrderBannerHtml() +
         (filtered.length ? '<div class="sl-grid-3">' + filtered.map(function (p) {
           var firstPeriod = PERIODS.find(function (pr) { return p[pr[0]] != null; });
           var priceText = firstPeriod ? money(p[firstPeriod[0]]) : '暂无价格';
@@ -2113,8 +2232,26 @@
     );
   }
 
+  function pendingOrderList() {
+    return (Array.isArray(state.orders) ? state.orders : []).filter(function (o) { return Number(o.status) === 0; });
+  }
+
+  // 未支付订单提示条：套餐页顶部
+  function pendingOrderBannerHtml() {
+    var pend = pendingOrderList();
+    if (!pend.length) return '';
+    var o = pend[0];
+    return '<div class="sl-sub-alert is-warn" role="status">' +
+      '<span class="sl-sub-alert-icon" aria-hidden="true">🧾</span>' +
+      '<span class="sl-sub-alert-text">你有 ' + pend.length + ' 笔待支付订单：' + esc((o.plan && o.plan.name) || '订阅订单') + ' · ' + money(o.total_amount) + '</span>' +
+      '<button type="button" class="ios-btn ios-btn-sm sl-sub-alert-btn" data-order="' + esc(o.trade_no) + '">去支付</button>' +
+    '</div>';
+  }
+
   function renderOrders() {
-    var list = Array.isArray(state.orders) ? state.orders : [];
+    // 待支付订单置顶，其余保持接口原顺序（按时间倒序）
+    var all = Array.isArray(state.orders) ? state.orders : [];
+    var list = all.filter(function (o) { return Number(o.status) === 0; }).concat(all.filter(function (o) { return Number(o.status) !== 0; }));
     return (
       '<div class="sl-stack-col">' +
         '<div style="display:flex;justify-content:space-between;align-items:center">' +
@@ -2124,10 +2261,16 @@
         '<div class="ios-group">' +
           (list.length ? list.map(function (o) {
             var st = ORDER_STATUS[o.status] || ['未知', 'ios-pill-gray'];
-            return '<div class="ios-row ios-row-clickable no-inset" data-order="' + esc(o.trade_no) + '">' +
+            var pending = Number(o.status) === 0;
+            return '<div class="ios-row ios-row-clickable no-inset' + (pending ? ' sl-order-pending' : '') + '" data-order="' + esc(o.trade_no) + '">' +
               '<div style="flex:1;min-width:0">' +
                 '<div style="font-size:14.5px;font-weight:600">' + esc((o.plan && o.plan.name) || '订阅订单') + '</div>' +
                 '<div class="sl-muted" style="font-size:12px">' + esc(o.trade_no) + ' · ' + fmtDate(o.created_at, true) + '</div>' +
+                (pending ?
+                  '<div style="display:flex;gap:8px;margin-top:8px">' +
+                    '<button type="button" class="ios-btn ios-btn-primary ios-btn-sm" data-order-pay="' + esc(o.trade_no) + '">去支付</button>' +
+                    '<button type="button" class="ios-btn ios-btn-danger ios-btn-sm" data-order-cancel="' + esc(o.trade_no) + '">取消订单</button>' +
+                  '</div>' : '') +
               '</div>' +
               '<div style="text-align:right;margin-right:4px">' +
                 '<div class="sl-tabular" style="font-size:14.5px;font-weight:700">' + money(o.total_amount) + '</div>' +
@@ -2256,6 +2399,11 @@
     );
   }
 
+  function sortedSessions(list) {
+    function ts(v) { if (!v) return 0; var n = Number(v); if (!isNaN(n)) return n > 1e12 ? n : n * 1000; var d = Date.parse(v); return isNaN(d) ? 0 : d; }
+    return list.slice().sort(function (a, b) { return ts(b.last_used_at || b.created_at) - ts(a.last_used_at || a.created_at); });
+  }
+
   function renderProfile() {
     var info = state.info || {};
     var isDark = document.documentElement.getAttribute('data-sl-theme') === 'dark';
@@ -2319,10 +2467,19 @@
         '</div></div>' +
 
         (sessions.length ? '<div><div class="ios-section-title">当前活跃会话 (' + sessions.length + ')</div><div class="ios-group">' +
-          sessions.slice(0, 5).map(function (sess) {
-            return '<div class="ios-row no-inset"><div style="flex:1"><div style="font-size:13.5px;font-weight:600">登录设备 #' + esc(sess.id) + '</div><div class="sl-muted" style="font-size:11.5px">最近使用 ' + esc(fmtDate(sess.last_used_at || sess.created_at, true)) + '</div></div></div>';
+          sortedSessions(sessions).slice(0, 10).map(function (sess, i) {
+            // 列表按最近使用倒序，第一条就是本次请求用的会话（Sanctum 每次请求都会更新 last_used_at）
+            var isCurrent = i === 0;
+            return '<div class="ios-row no-inset"><div style="flex:1;min-width:0">' +
+                '<div style="font-size:13.5px;font-weight:600">登录设备 #' + esc(sess.id) + (isCurrent ? ' <span class="ios-pill ios-pill-green" style="font-size:10.5px">本机</span>' : '') + '</div>' +
+                '<div class="sl-muted" style="font-size:11.5px">登录于 ' + esc(fmtDate(sess.created_at, true)) + ' · 最近使用 ' + esc(fmtDate(sess.last_used_at || sess.created_at, true)) + '</div>' +
+              '</div>' +
+              (isCurrent ? '' : '<button type="button" class="ios-btn ios-btn-danger ios-btn-sm" data-kick-session="' + esc(sess.id) + '">下线</button>') +
+            '</div>';
           }).join('') +
-        '</div></div>' : '') +
+        '</div>' +
+        '<div class="sl-muted" style="font-size:11.5px;padding:6px 16px 0">发现陌生设备时可以将它下线，并及时修改密码</div>' +
+        '</div>' : '') +
       '</div>'
     );
   }
@@ -2539,6 +2696,35 @@
   }
 
   /* -------------------- Render & Event Binding -------------------- */
+  // 首次进入某页时的骨架屏：大致还原页面结构，避免整页「正在加载...」白闪
+  function renderSkeleton(route) {
+    function bar(w, h) { return '<i class="sl-skel" style="width:' + w + ';height:' + (h || 12) + 'px"></i>'; }
+    function rows(n) {
+      var out = '';
+      for (var i = 0; i < n; i++) {
+        out += '<div class="ios-row no-inset" style="gap:12px"><i class="sl-skel" style="width:34px;height:34px;border-radius:10px;flex:none"></i>' +
+          '<div style="flex:1;display:grid;gap:7px">' + bar((55 + (i * 17) % 35) + '%', 13) + bar((30 + (i * 23) % 30) + '%', 10) + '</div></div>';
+      }
+      return '<div class="ios-group">' + out + '</div>';
+    }
+    var head = route === 'dashboard' ? '' : '<div style="display:grid;gap:8px">' + bar('38%', 22) + bar('56%', 12) + '</div>';
+    var body;
+    if (route === 'dashboard') {
+      body = '<div class="sl-bento">' +
+        '<div class="ios-card ios-card-pad sl-skel-card" style="min-height:190px"></div>' +
+        '<div class="ios-card ios-card-pad" style="display:grid;gap:14px">' + bar('40%', 15) + bar('100%') + bar('100%') + bar('100%') + '</div>' +
+        '<div class="ios-card ios-card-pad" style="display:grid;gap:14px">' + bar('40%', 15) + bar('100%') + bar('100%') + bar('100%') + '</div>' +
+      '</div>' + rows(3);
+    } else if (route === 'plan') {
+      var cards = '';
+      for (var j = 0; j < 3; j++) cards += '<div class="ios-card ios-card-pad" style="display:grid;gap:12px">' + bar('50%', 16) + bar('40%', 26) + bar('100%') + bar('80%') + bar('100%', 34) + '</div>';
+      body = '<div class="sl-grid-3">' + cards + '</div>';
+    } else {
+      body = rows(route === 'profile' ? 4 : 5);
+    }
+    return '<div class="sl-stack-col" aria-busy="true" aria-label="正在加载">' + head + body + '</div>';
+  }
+
   function render() {
     var root = document.getElementById('app');
     if (!root) return;
@@ -2557,7 +2743,15 @@
 
     var bodyHtml = '';
     if (state.loadingRoute) {
-      bodyHtml = '<div class="ios-card ios-card-pad sl-muted" style="text-align:center;padding:44px">正在加载...</div>';
+      bodyHtml = renderSkeleton(state.route);
+    } else if (state.routeError) {
+      bodyHtml =
+        '<div class="ios-card ios-card-pad" style="text-align:center;padding:40px 20px">' +
+          '<div style="font-size:30px">⚠️</div>' +
+          '<div style="font-size:15px;font-weight:600;margin-top:8px">页面加载失败</div>' +
+          '<div class="sl-muted" style="font-size:12.5px;margin-top:4px">' + esc(state.routeError) + '</div>' +
+          '<button type="button" id="sl-route-retry" class="ios-btn ios-btn-primary ios-btn-sm" style="margin-top:14px">重新加载</button>' +
+        '</div>';
     } else if (state.route === 'dashboard') bodyHtml = renderDashboard();
     else if (state.route === 'plan') bodyHtml = renderPlans();
     else if (state.route === 'node') bodyHtml = renderNodes();
@@ -2697,6 +2891,9 @@
       });
     });
 
+    var retryBtn = document.getElementById('sl-route-retry');
+    if (retryBtn) retryBtn.addEventListener('click', onRouteChange);
+
     var topTheme = document.getElementById('sl-top-theme');
     if (topTheme) topTheme.addEventListener('click', toggleDarkMode);
     var mobTheme = document.getElementById('sl-mob-theme');
@@ -2765,6 +2962,23 @@
     // Orders
     document.querySelectorAll('[data-order]').forEach(function (el) {
       el.addEventListener('click', function () { openOrderDetailSheet(el.getAttribute('data-order')); });
+    });
+    document.querySelectorAll('[data-order-pay]').forEach(function (b) {
+      b.addEventListener('click', function (e) { e.stopPropagation(); openOrderDetailSheet(b.getAttribute('data-order-pay')); });
+    });
+    document.querySelectorAll('[data-order-cancel]').forEach(function (b) {
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        if (b.disabled) return;
+        confirmTap(b, '再点一次确认', function () {
+          runBusy(b, '取消中...', function () {
+            return api('user/order/cancel', { method: 'POST', body: { trade_no: b.getAttribute('data-order-cancel') } }).then(function () {
+              toast('订单已取消');
+              return loadRouteData(state.route).then(render);
+            });
+          });
+        });
+      });
     });
 
     // Tickets
@@ -2874,6 +3088,22 @@
         }); });
       });
     });
+    document.querySelectorAll('[data-kick-session]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (b.disabled) return;
+        confirmTap(b, '确认下线', function () {
+          runBusy(b, '下线中', function () {
+            return api('user/removeActiveSession', { method: 'POST', body: { session_id: b.getAttribute('data-kick-session') } }).then(function () {
+              toast('该设备已下线');
+              return api('user/getActiveSession').then(function (r) {
+                state.sessions = Array.isArray(r.data) ? r.data : [];
+                softRender('profile');
+              });
+            });
+          });
+        });
+      });
+    });
     var pwdBtn = document.getElementById('sl-pwd-btn');
     if (pwdBtn) pwdBtn.addEventListener('click', openPasswordSheet);
     var resetBtn = document.getElementById('sl-reset-sub');
@@ -2948,24 +3178,47 @@
       return;
     }
 
-    state.loadingRoute = true;
+    var route = state.route;
+    var cached = hasRouteData(route);
+    state.routeError = null;
+    state.loadingRoute = !cached;
     render();
-    loadRouteData(state.route).then(function () {
+    if (cached && route !== 'dashboard') {
+      // 有缓存：先显示缓存，后台静默刷新（首页数据另按时间判断，避免每次切回首页都打 7 个接口）
+      var dashStale = Date.now() - state.dashLoadedAt > DASH_STALE_MS;
+      Promise.all([loadRouteData(route), dashStale ? loadDashboardData(true) : null])
+        .then(function () { softRender(route); }, function () {});
+      afterRouteLoaded();
+      return;
+    }
+    if (cached) {
+      if (Date.now() - state.dashLoadedAt > DASH_STALE_MS) refreshDashboardInBackground();
+      afterRouteLoaded();
+      return;
+    }
+    loadRouteData(route).then(function () {
+      if (state.route !== route) return;
       state.loadingRoute = false;
       render();
-      if (state.route === 'plan' && state.param) {
-        var target = (state.plans || []).find(function (p) { return String(p.id) === String(state.param); });
-        if (target) openPlanCheckoutSheet(target);
-      } else if (state.route === 'order' && state.param) {
-        openOrderDetailSheet(state.param);
-      } else {
-        resumePendingPayment();
-      }
+      afterRouteLoaded();
     }).catch(function (e) {
+      if (state.route !== route) return;
       state.loadingRoute = false;
+      state.routeError = (e && e.message) || '加载失败';
       render();
-      toast(e.message, true);
     });
+  }
+
+  function afterRouteLoaded() {
+    // 路由数据就绪后：带参数的套餐/订单路由自动打开对应弹窗；其它页面检查是否有从支付页回来的待确认订单
+    if (state.route === 'plan' && state.param) {
+      var target = (state.plans || []).find(function (p) { return String(p.id) === String(state.param); });
+      if (target) openPlanCheckoutSheet(target);
+    } else if (state.route === 'order' && state.param) {
+      openOrderDetailSheet(state.param);
+    } else {
+      resumePendingPayment();
+    }
   }
 
   function boot() {
@@ -2977,6 +3230,15 @@
     } catch (e) {}
     syncCookie();
     window.addEventListener('hashchange', onRouteChange);
+    // 首页数据（流量、到期、余额）：页面切回前台时超过 1 分钟就刷新，停留时每 5 分钟刷新一次
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden || isAuthRoute(state.route) || !state.sub) return;
+      if (Date.now() - state.dashLoadedAt > DASH_STALE_MS) refreshDashboardInBackground();
+    });
+    setInterval(function () {
+      if (document.hidden || isAuthRoute(state.route) || !state.sub || state.sheetOpen) return;
+      if (Date.now() - state.dashLoadedAt >= DASH_AUTO_REFRESH_MS) refreshDashboardInBackground();
+    }, 30000);
     setInterval(syncCookie, 5000);
     onRouteChange();
   }

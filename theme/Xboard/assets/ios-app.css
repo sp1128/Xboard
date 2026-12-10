@@ -982,3 +982,21 @@ body.sl-sheet-open .woot--bubble-holder {
 
 /* 二次确认态：第一次点击后按钮变实心红，提示再点一次 */
 .ios-btn.is-confirming { background: var(--ios-red); color: #fff; }
+
+/* 骨架屏：首次进入页面、还没有缓存数据时显示 */
+.sl-skel { display: block; border-radius: 6px; background: linear-gradient(90deg, var(--ios-fill-2) 25%, var(--ios-fill) 37%, var(--ios-fill-2) 63%); background-size: 400% 100%; animation: sl-skel-shimmer 1.4s ease infinite; }
+.sl-skel-card { background: linear-gradient(135deg, var(--ios-accent-soft), var(--ios-fill-2)); animation: sl-skel-pulse 1.4s ease-in-out infinite; }
+@keyframes sl-skel-shimmer { 0% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
+@keyframes sl-skel-pulse { 50% { opacity: .6; } }
+@media (prefers-reduced-motion: reduce) { .sl-skel, .sl-skel-card { animation: none; } }
+
+/* 工单对话：底栏多行输入框 */
+.sl-tk-compose { display: flex; gap: 8px; align-items: flex-end; }
+.sl-tk-compose textarea { flex: 1; min-height: 42px; max-height: 160px; resize: none; line-height: 1.45; font-family: inherit; }
+.sl-tk-hint { font-size: 11px; margin-top: 6px; padding-left: 4px; }
+@media (pointer: coarse) { .sl-tk-hint { display: none; } }
+.ios-msg-bubble a { color: inherit; text-decoration: underline; word-break: break-all; }
+
+/* 订单列表：待支付订单高亮 */
+.sl-order-pending { box-shadow: inset 3px 0 0 var(--ios-orange); }
+.sl-period-save { padding: 1px 6px; border-radius: 9999px; background: var(--ios-green-soft, rgba(52,199,89,.15)); color: var(--ios-green); font-size: 10.5px; font-weight: 700; }
