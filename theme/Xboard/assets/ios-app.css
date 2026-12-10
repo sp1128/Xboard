@@ -1000,3 +1000,42 @@ body.sl-sheet-open .woot--bubble-holder {
 /* 订单列表：待支付订单高亮 */
 .sl-order-pending { box-shadow: inset 3px 0 0 var(--ios-orange); }
 .sl-period-save { padding: 1px 6px; border-radius: 9999px; background: var(--ios-green-soft, rgba(52,199,89,.15)); color: var(--ios-green); font-size: 10.5px; font-weight: 700; }
+
+/* 登录页：密码显示切换 */
+.sl-pwd-eye { flex: none; width: 34px; height: 34px; margin-right: -6px; display: grid; place-items: center; border: 0; background: transparent; color: var(--ios-muted); cursor: pointer; border-radius: 10px; }
+.sl-pwd-eye:hover { color: var(--ios-text); background: var(--ios-fill-2); }
+
+/* 弹窗：手机端顶部拖拽条（下滑关闭）、弹窗本身获得焦点时不显示描边 */
+.ios-sheet:focus { outline: none; }
+.ios-sheet-head { position: relative; }
+.ios-sheet-grabber { display: none; }
+@media (max-width: 767px) {
+  .ios-sheet-head { touch-action: none; padding-top: 19px; }
+  .ios-sheet-grabber { display: block; position: absolute; top: 6px; left: 50%; width: 36px; height: 5px; margin-left: -18px; border-radius: 3px; background: rgba(127, 127, 127, .4); }
+}
+
+/* 每日流量柱状图：单序列强调色，柱顶 4px 圆角、柱间 2px 以上留缝，今天的柱子加深 */
+.sl-bars { display: flex; align-items: stretch; gap: 3px; }
+.sl-bar { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; outline: none; }
+.sl-bar-track { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; border-bottom: 1px solid var(--ios-line); }
+.sl-bar-track i { display: block; width: 100%; max-width: 28px; margin: 0 auto; border-radius: 4px 4px 0 0; background: var(--ios-accent); opacity: .55; transition: opacity .15s ease; }
+.sl-bar.is-today .sl-bar-track i { opacity: 1; }
+.sl-bar:hover .sl-bar-track i, .sl-bar:focus-visible .sl-bar-track i { opacity: 1; }
+.sl-bar-peak { position: absolute; left: 50%; transform: translateX(-50%); font-size: 10px; color: var(--ios-muted); white-space: nowrap; }
+.sl-bar-x { font-size: 10px; color: var(--ios-faint, var(--ios-muted)); text-align: center; margin-top: 4px; white-space: nowrap; }
+.sl-bar-x.is-hidden { visibility: hidden; }
+.sl-bar::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); padding: 5px 8px; border-radius: 8px; background: var(--ios-text); color: var(--ios-bg); font-size: 11px; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .12s ease; z-index: 3; }
+.sl-bar:hover::after, .sl-bar:focus-visible::after, .sl-bar:focus::after { opacity: 1; }
+.sl-bar:first-child::after { left: 0; transform: none; }
+.sl-bar:last-child::after { left: auto; right: 0; transform: none; }
+
+/* 客户端下载卡片：名字不换行（手机两列时 Clash Verge 曾被挤成两行），当前系统推荐的那张描边 */
+.sl-client-card { position: relative; display: flex; align-items: center; gap: 12px; text-decoration: none; color: inherit; }
+.sl-client-card.is-recommended { box-shadow: var(--ios-shadow), 0 0 0 1.5px var(--ios-accent); }
+.sl-client-icon { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; font-size: 19px; flex: none; }
+.sl-client-name { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sl-client-rec { font-size: 10px; padding: 1px 6px; }
+@media (max-width: 767px) {
+  .sl-client-card { gap: 10px; padding: 14px 12px; }
+  .sl-client-icon { width: 36px; height: 36px; border-radius: 10px; font-size: 16px; }
+}
