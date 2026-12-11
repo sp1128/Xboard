@@ -430,6 +430,14 @@
     return out || String(name || '');
   }
 
+  // 手机/平板：触屏为主的设备或窄屏
+  function isMobileLike() {
+    try {
+      if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return true;
+    } catch (e) {}
+    return /Android|iPhone|iPad|iPod|MicroMessenger|Mobile/i.test(navigator.userAgent || '');
+  }
+
   /* -------------------- Token & Cookie -------------------- */
   function getToken() {
     try {
