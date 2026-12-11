@@ -1,21 +1,51 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { ExternalLink, LogOut, Menu as MenuIcon, Moon, Sun, X, ArrowLeftRight } from 'lucide-react';
+import { ArrowLeftRight, Check, ChevronRight, ExternalLink, LogOut, Menu as MenuIcon, Palette, Search, X } from 'lucide-react';
 import { buildNav, legacyUrl } from '../nav';
 import { getSettings } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { useTheme } from '../lib/theme';
+import { THEMES, useTheme } from '../lib/theme';
 import { classNames } from '../lib/format';
+import { Avatar, Menu } from './ui';
+import { CommandPalette } from './CommandPalette';
+
+const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
 export function Layout({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const location = useLocation();
   const { profile, logout } = useAuth();
-  const { theme, toggle } = useTheme();
+  const { theme, setTheme } = useTheme();
   const settings = getSettings();
-  const nav = buildNav();
+  const nav = useMemo(() => buildNav(), []);
 
   useEffect(() => setMobileOpen(false), [location.pathname]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const crumb = useMemo(() => {
+    for (const g of nav) {
+      for (const it of g.items) {
+        if (!it.to) continue;
+        const hit = it.to === '/' ? location.pathname === '/' : location.pathname.startsWith(it.to);
+        if (hit) return { group: g.label, page: it.label };
+      }
+    }
+    return null;
+  }, [nav, location.pathname]);
+
+  const email = profile?.email ?? '';
+  const shortcut = isMac ? '⌘K' : 'Ctrl K';
 
   return (
     <div className="shell">
@@ -52,10 +82,20 @@ export function Layout({ children }: { children: ReactNode }) {
           ))}
         </nav>
         <div className="sidebar-foot">
-          <a className="nav-item" href={legacyUrl('/')}>
-            <ArrowLeftRight size={18} />
+          <a className="sidebar-legacy" href={legacyUrl('/')}>
+            <ArrowLeftRight size={14} />
             <span>切换到旧版后台</span>
           </a>
+          <div className="sidebar-user">
+            <Avatar text={email || '?'} size={34} />
+            <div className="grow">
+              <div className="sidebar-user-name">管理员</div>
+              <div className="sidebar-user-email" title={email}>{email}</div>
+            </div>
+            <button className="icon-btn" onClick={logout} aria-label="退出登录" title="退出登录">
+              <LogOut size={17} />
+            </button>
+          </div>
         </div>
       </aside>
       {mobileOpen && <div className="sidebar-mask" onClick={() => setMobileOpen(false)} />}
@@ -65,24 +105,44 @@ export function Layout({ children }: { children: ReactNode }) {
           <button className="icon-btn topbar-menu" aria-label="打开菜单" onClick={() => setMobileOpen(true)}>
             <MenuIcon size={20} />
           </button>
+          {crumb && (
+            <div className="crumb">
+              <span className="hide-mobile">{crumb.group}</span>
+              <ChevronRight size={14} className="hide-mobile" />
+              <b>{crumb.page}</b>
+            </div>
+          )}
           <div className="topbar-spacer" />
-          <a className="topbar-link" href="/" target="_blank" rel="noreferrer">
-            <ExternalLink size={15} />
-            <span className="hide-mobile">用户前台</span>
+          <button type="button" className="topbar-search" onClick={() => setPaletteOpen(true)} aria-label="快速跳转">
+            <Search size={15} />
+            <span className="hide-mobile">搜索用户、订单号或页面</span>
+            <kbd className="hide-mobile">{shortcut}</kbd>
+          </button>
+          <a className="icon-btn" href="/" target="_blank" rel="noreferrer" title="打开用户前台" aria-label="打开用户前台">
+            <ExternalLink size={17} />
           </a>
-          <button className="icon-btn" onClick={toggle} aria-label={theme === 'dark' ? '切换到浅色' : '切换到深色'} title={theme === 'dark' ? '切换到浅色' : '切换到深色'}>
-            {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-          </button>
-          <div className="topbar-user">
-            <div className="avatar" aria-hidden="true">{(profile?.email || '?').slice(0, 1).toUpperCase()}</div>
-            <span className="hide-mobile topbar-email">{profile?.email ?? ''}</span>
-          </div>
-          <button className="icon-btn" onClick={logout} aria-label="退出登录" title="退出登录">
-            <LogOut size={18} />
-          </button>
+          <Menu
+            label="切换界面风格"
+            triggerClassName="icon-btn"
+            trigger={<Palette size={17} />}
+            items={THEMES.map((t) => ({
+              label: (
+                <span className="theme-option">
+                  <span className={`theme-swatch theme-swatch-${t.value}`} />
+                  <span className="grow">
+                    <span className="theme-option-name">{t.label}{t.value === 'soft' && <span className="muted">（默认）</span>}</span>
+                    <span className="theme-option-desc">{t.desc}</span>
+                  </span>
+                  {theme === t.value && <Check size={15} className="theme-check" />}
+                </span>
+              ),
+              onClick: () => setTheme(t.value),
+            }))}
+          />
         </header>
-        <main className="content">{children}</main>
+        <main className="content" key={location.pathname}>{children}</main>
       </div>
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
     </div>
   );
 }

@@ -6,7 +6,7 @@ import { useAsync, useDebounced, usePersistentState } from '../../lib/hooks';
 import { copyText, formatCents, formatDate } from '../../lib/format';
 import { COMMISSION_STATUS, ORDER_STATUS, ORDER_TYPE, PERIODS, periodLabel, type Filter, type Order, type User } from '../../lib/types';
 import { DataTable, Pagination, type Column, type SortState } from '../../components/DataTable';
-import { Badge, Button, Card, Input, Menu, PageHeader, Select } from '../../components/ui';
+import { Avatar, Badge, Button, Card, Input, Menu, PageHeader, Select } from '../../components/ui';
 import { useFeedback } from '../../components/feedback';
 import { AssignOrderModal } from './AssignOrderModal';
 import { OrderDrawer } from './OrderDrawer';
@@ -104,9 +104,12 @@ export default function OrdersPage() {
       key: 'user',
       title: '用户',
       render: (o) => (
-        <div className="stack" style={{ gap: 2 }}>
-          <span className="ellipsis" style={{ maxWidth: 200 }}>{emailOf(o.user_id) ?? <span className="muted">#{o.user_id}</span>}</span>
-          <button className="chip-btn" style={{ alignSelf: 'flex-start', padding: '0 6px', fontSize: 11.5 }} onClick={() => setParam({ user_id: String(o.user_id) })}>只看 TA</button>
+        <div className="cell-user" style={{ gap: 10 }}>
+          <Avatar text={emailOf(o.user_id) ?? String(o.user_id)} size={30} />
+          <div className="stack" style={{ gap: 2, minWidth: 0 }}>
+            <span className="ellipsis" style={{ maxWidth: 200 }}>{emailOf(o.user_id) ?? <span className="muted">#{o.user_id}</span>}</span>
+            <button className="chip-btn" style={{ alignSelf: 'flex-start', padding: '0 7px', fontSize: 11.5 }} onClick={() => setParam({ user_id: String(o.user_id) })}>只看 TA</button>
+          </div>
         </div>
       ),
     },
@@ -115,12 +118,12 @@ export default function OrdersPage() {
       title: '套餐',
       render: (o) => (
         <div className="stack" style={{ gap: 2 }}>
-          <span>{o.plan?.name ?? '-'}</span>
-          <span className="cell-sub">{ORDER_TYPE[o.type] ?? o.type} · {periodLabel(o.period)}</span>
+          <span>{o.plan?.name ? <span className="plan-chip">{o.plan.name}</span> : '-'}</span>
+          <span className="cell-sub" style={{ paddingLeft: 2 }}>{ORDER_TYPE[o.type] ?? o.type} · {periodLabel(o.period)}</span>
         </div>
       ),
     },
-    { key: 'total_amount', title: '金额', sortKey: 'total_amount', align: 'right', render: (o) => <b className="nowrap">{formatCents(o.total_amount)}</b> },
+    { key: 'total_amount', title: '金额', sortKey: 'total_amount', align: 'right', render: (o) => <b className="nowrap num">{formatCents(o.total_amount)}</b> },
     {
       key: 'status',
       title: '状态',

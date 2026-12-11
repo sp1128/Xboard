@@ -187,3 +187,23 @@ test('手机上能打开菜单和用户详情 @mobile', async ({ page, isMobile 
   await page.getByText('alice@example.com').click();
   await expect(page.getByRole('tab', { name: '编辑资料' })).toBeVisible();
 });
+
+test('界面风格可切换并记住；快速跳转能按邮箱搜用户', async ({ page }) => {
+  const errors = collectErrors(page);
+  await mockApi(page);
+  await login(page);
+  // 默认是「活泼柔和」
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'soft');
+  await page.getByRole('button', { name: '切换界面风格' }).click();
+  await page.getByRole('menuitem', { name: /暗色科技/ }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+
+  await page.keyboard.press('Control+k');
+  await page.getByRole('dialog', { name: '快速跳转' }).getByLabel('搜索').fill('alice');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/#\/users\?q=alice/);
+  await expect(page.getByText('alice@example.com')).toBeVisible();
+  expect(errors).toEqual([]);
+});

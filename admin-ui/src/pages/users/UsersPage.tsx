@@ -5,9 +5,9 @@ import { api, downloadBlob, type Paged } from '../../lib/api';
 import { useAsync, useDebounced, usePersistentState } from '../../lib/hooks';
 import { usePlans } from '../../lib/catalog';
 import type { User } from '../../lib/types';
-import { classNames, copyText, formatDate, formatRelative, formatYuan } from '../../lib/format';
+import { copyText, formatDate, formatRelative, formatYuan } from '../../lib/format';
 import { DataTable, Pagination, type Column, type SortState } from '../../components/DataTable';
-import { Badge, Button, Card, Input, Menu, PageHeader, Select } from '../../components/ui';
+import { Avatar, Badge, Button, Card, Input, Menu, PageHeader, Select } from '../../components/ui';
 import { useFeedback } from '../../components/feedback';
 import { ExpireCell, TrafficCell } from './cells';
 import { AdvancedFilterModal } from './AdvancedFilterModal';
@@ -163,9 +163,10 @@ export default function UsersPage() {
       primary: true,
       sortKey: 'id',
       render: (u) => (
+        <div className="cell-user">
+          <span title={isOnline(u) ? '在线' : '离线'}><Avatar text={u.email} size={36} online={isOnline(u)} /></span>
         <div className="stack" style={{ gap: 2, minWidth: 0 }}>
           <div className="row" style={{ gap: 6 }}>
-            <span className={classNames('badge-dot')} style={{ color: isOnline(u) ? 'var(--success)' : 'var(--border-strong)' }} title={isOnline(u) ? '在线' : '离线'} />
             <span className="cell-main ellipsis" style={{ maxWidth: 240 }} title={u.email}>{u.email}</span>
             {!!u.banned && <Badge tone="danger">封禁</Badge>}
             {!!u.is_admin && <Badge tone="accent">管理员</Badge>}
@@ -176,6 +177,7 @@ export default function UsersPage() {
             {u.remarks ? <> · <span title={u.remarks}>{u.remarks.length > 16 ? `${u.remarks.slice(0, 16)}…` : u.remarks}</span></> : null}
           </span>
         </div>
+        </div>
       ),
     },
     {
@@ -183,8 +185,8 @@ export default function UsersPage() {
       title: '订阅',
       render: (u) => (
         <div className="stack" style={{ gap: 2 }}>
-          <span>{u.plan?.name ?? <span className="muted">无订阅</span>}</span>
-          {u.group?.name && <span className="cell-sub">{u.group.name}</span>}
+          <span>{u.plan?.name ? <span className="plan-chip">{u.plan.name}</span> : <span className="plan-chip is-empty">无订阅</span>}</span>
+          {u.group?.name && <span className="cell-sub" style={{ paddingLeft: 2 }}>{u.group.name}</span>}
         </div>
       ),
     },

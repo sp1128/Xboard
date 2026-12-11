@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
-import { Loader2, MoreHorizontal } from 'lucide-react';
+import { Inbox, Loader2, MoreHorizontal } from 'lucide-react';
 import { classNames } from '../lib/format';
 
 // ---------- Button ----------
@@ -169,9 +169,10 @@ export function Spinner({ label = '加载中…' }: { label?: string }) {
   );
 }
 
-export function Empty({ title = '暂无数据', description, action }: { title?: string; description?: ReactNode; action?: ReactNode }) {
+export function Empty({ title = '暂无数据', description, action, icon }: { title?: string; description?: ReactNode; action?: ReactNode; icon?: ReactNode }) {
   return (
     <div className="empty">
+      <div className="empty-icon" aria-hidden="true">{icon ?? <Inbox size={22} />}</div>
       <div className="empty-title">{title}</div>
       {description && <div className="empty-desc">{description}</div>}
       {action && <div style={{ marginTop: 12 }}>{action}</div>}
@@ -235,7 +236,7 @@ export interface MenuItem {
   hidden?: boolean;
 }
 
-export function Menu({ items, trigger, align = 'end', label = '更多操作' }: { items: MenuItem[]; trigger?: ReactNode; align?: 'start' | 'end'; label?: string }) {
+export function Menu({ items, trigger, align = 'end', label = '更多操作', triggerClassName }: { items: MenuItem[]; trigger?: ReactNode; align?: 'start' | 'end'; label?: string; triggerClassName?: string }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
@@ -278,10 +279,10 @@ export function Menu({ items, trigger, align = 'end', label = '更多操作' }: 
       <button
         ref={btnRef}
         type="button"
-        className={trigger ? 'menu-trigger' : 'icon-btn'}
+        className={triggerClassName ?? (trigger ? 'menu-trigger' : 'icon-btn')}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={trigger ? undefined : label}
+        aria-label={trigger && !triggerClassName ? undefined : label}
         onClick={(e) => {
           e.stopPropagation();
           setPos(null);
@@ -335,5 +336,26 @@ export function PageHeader({ title, description, actions }: { title: ReactNode; 
       </div>
       {actions && <div className="page-actions">{actions}</div>}
     </div>
+  );
+}
+
+// ---------- 头像 ----------
+
+const AVATAR_HUES = [234, 262, 199, 160, 24, 330, 290, 140, 210, 12];
+
+/** 按文本稳定取色的首字母头像 */
+export function Avatar({ text, size = 32, online }: { text: string; size?: number; online?: boolean }) {
+  let h = 0;
+  for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) >>> 0;
+  const hue = AVATAR_HUES[h % AVATAR_HUES.length];
+  return (
+    <span
+      className="avatar-badge"
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.42), ['--h' as string]: hue }}
+      aria-hidden="true"
+    >
+      {(text || '?').slice(0, 1).toUpperCase()}
+      {online !== undefined && <span className={classNames('avatar-status', online && 'is-online')} />}
+    </span>
   );
 }

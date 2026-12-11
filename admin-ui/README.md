@@ -32,3 +32,15 @@ npm run test:e2e       # Playwright 冒烟测试（接口桩，不需要后端�
 - 金额：订单接口里是「分」，用户接口里余额/佣金已经是「元」；流量字段都是字节
 - `user/update` 只提交改动过的字段，但始终带 `invite_user_email`（后端缺这个字段会清空邀请人）
 - 列表筛选格式：`{ id, value }`，value 为 `"eq:1"` 这类「运算符:值」、数组（in）或普通字符串（模糊匹配）
+
+## 界面风格
+
+顶栏调色板按钮可切换三套风格，选择存在 localStorage 的 `XBOARD_ADMIN_NEXT_THEME`：
+
+- `soft` 活泼柔和（默认）
+- `classic` 企业经典
+- `dark` 暗色科技
+
+颜色都在 `src/styles.css` 开头的变量里，组件只用语义变量（`--accent`、`--surface` 等）；某套风格独有的细节写在「主题细节」一节。新增组件时不要写死颜色。
+
+`Ctrl/⌘ + K` 打开快速跳转（`src/components/CommandPalette.tsx`），可搜菜单、按邮箱搜用户、按订单号查订单。
