@@ -1,0 +1,62 @@
+{
+  "_AssignOrderModal-C971TRQS.js": {
+    "file": "assets/AssignOrderModal-C971TRQS.js",
+    "name": "AssignOrderModal",
+    "imports": [
+      "index.html"
+    ]
+  },
+  "_hooks-HhkQ9Ecu.js": {
+    "file": "assets/hooks-HhkQ9Ecu.js",
+    "name": "hooks",
+    "imports": [
+      "index.html"
+    ]
+  },
+  "index.html": {
+    "file": "assets/index-PeqjDeSd.js",
+    "name": "index",
+    "src": "index.html",
+    "isEntry": true,
+    "dynamicImports": [
+      "src/pages/Dashboard.tsx",
+      "src/pages/users/UsersPage.tsx",
+      "src/pages/orders/OrdersPage.tsx"
+    ],
+    "css": [
+      "assets/index-D_nDkyDb.css"
+    ]
+  },
+  "src/pages/Dashboard.tsx": {
+    "file": "assets/Dashboard-CtgAFNq7.js",
+    "name": "Dashboard",
+    "src": "src/pages/Dashboard.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "index.html",
+      "_hooks-HhkQ9Ecu.js"
+    ]
+  },
+  "src/pages/orders/OrdersPage.tsx": {
+    "file": "assets/OrdersPage-DrcdZEci.js",
+    "name": "OrdersPage",
+    "src": "src/pages/orders/OrdersPage.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "index.html",
+      "_AssignOrderModal-C971TRQS.js",
+      "_hooks-HhkQ9Ecu.js"
+    ]
+  },
+  "src/pages/users/UsersPage.tsx": {
+    "file": "assets/UsersPage-Cn1ofJSa.js",
+    "name": "UsersPage",
+    "src": "src/pages/users/UsersPage.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "index.html",
+      "_AssignOrderModal-C971TRQS.js",
+      "_hooks-HhkQ9Ecu.js"
+    ]
+  }
+}
