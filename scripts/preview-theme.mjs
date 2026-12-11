@@ -90,10 +90,55 @@ const ticket = {
     { id: 2, is_me: false, message: '请在仪表盘复制订阅链接，再导入客户端。', created_at: now }
   ]
 };
-const article = {
-  id: 1, category: '开始使用', title: '安装客户端与导入订阅（演示）', updated_at: now,
-  body: '## 开始使用\n\n> 演示优惠码：可输入 `DEMO80`（8折）或 `DEMO5`（立减¥5）测试下单。\n\n1. 安装适合设备的客户端。\n2. 在 **仪表盘** 点击一键导入或复制订阅链接。'
-};
+const articles = [
+  {
+    id: 1, category: '新手入门', title: '快速开始：获取订阅链接（演示）', updated_at: now,
+    body: [
+      '## 快速开始',
+      '',
+      '> 演示优惠码：可输入 `DEMO80`（8折）或 `DEMO5`（立减¥5）测试下单。',
+      '',
+      '1. 登录 **仪表盘**，点击「一键导入订阅」或复制订阅地址。',
+      '',
+      '```conf',
+      '   https://blog.sp1128.top/assets/store-shadowrocket.conf',
+      '   ',
+      '```',
+      '',
+      '2. 根据设备查看客户端教程：[iOS 使用教程（Shadowrocket）](#) 或阅读《Android 使用教程（FlClash）》，在线检测工具：https://ping0.cc/。'
+    ].join('\n')
+  },
+  {
+    id: 2, category: '新手入门', title: '三网优化定制节点价目表（演示）', updated_at: now - 3600,
+    body: [
+      '### 专线 / 优化线路参考',
+      '',
+      '| 地区 | 线路类型 | 月费 | 峰值带宽 |',
+      '|:---|:---:|---:|---:|',
+      '| 日本 · 东京 | CN2 GIA | ¥68 | 1Gbps |',
+      '| 香港 · 港岛 | IEPL 专线 | ¥98 | 2Gbps |',
+      '| 美国 · 洛杉矶 | AS9929 | ¥58 | 1Gbps |'
+    ].join('\n')
+  },
+  {
+    id: 3, category: 'iOS', title: 'iOS 使用教程（Shadowrocket）', updated_at: now - 7200,
+    body: [
+      '1. 使用海外 Apple ID 下载 `Shadowrocket`。',
+      '',
+      '如遇弹窗提示请允许添加 VPN 配置：',
+      '',
+      '3. 打开首页右上角 `+` 号，导入订阅并开启连通性测试。'
+    ].join('\n')
+  },
+  {
+    id: 4, category: 'Android', title: 'Android 使用教程（FlClash）', updated_at: now - 10800,
+    body: '1. 下载安装 `FlClash-v0.8-app-release.apk`。\n2. 复制订阅链接导入配置并启动系统代理。'
+  }
+];
+const groupedArticles = articles.reduce((acc, item) => {
+  (acc[item.category] ||= []).push(item);
+  return acc;
+}, {});
 const config = {
   app_name: values.title, app_description: values.description, email_verify: 0, is_recaptcha: 0,
   is_register: 1, currency: 'CNY', currency_symbol: '¥', is_telegram: 0,
@@ -153,7 +198,10 @@ function demoGet(url) {
     case 'user/invite/fetch': return { codes: [{ id: 1, code: 'DEMOONLY', status: 0, created_at: now, updated_at: now }], stat: [3, 800, 200, 10, 300] };
     case 'user/invite/details': return [];
     case 'user/ticket/fetch': return url.searchParams.get('id') ? ticket : [ticket];
-    case 'user/knowledge/fetch': return url.searchParams.get('id') ? article : { '开始使用': [article] };
+    case 'user/knowledge/fetch': {
+      const id = Number(url.searchParams.get('id'));
+      return id ? (articles.find(a => a.id === id) || articles[0]) : groupedArticles;
+    }
     case 'user/stat/getTrafficLog':
       return Array.from({ length: 7 }, (_, index) => ({ d: (index + 1) * .4 * gb, u: .1 * gb, record_at: now - index * 86400, server_rate: 1 }));
     case 'user/getActiveSession': return [];
