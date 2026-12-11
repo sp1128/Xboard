@@ -93,3 +93,21 @@ jobs:
 
       - name: 运行 PHPStan
         run: vendor/bin/phpstan analyse --memory-limit=2G --no-progress --error-format=github
+
+  theme-js:
+    name: 前端 JS 检查
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 安装依赖
+        run: npm ci --no-audit --no-fund
+
+      # 拦截调用了未定义函数/变量的情况（如 PR #15 误删 isMobileLike 导致支付失败）
+      - name: 运行 ESLint（no-undef）
+        run: npm run lint:theme
