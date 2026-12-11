@@ -27,7 +27,26 @@ const orders = [
   { id: 2, user_id: 7, plan_id: 1, plan: { id: 1, name: '标准套餐' }, trade_no: 'bbbbbbbbbbbbbbbb2222', period: 'year_price', type: 2, status: 3, total_amount: 20000, commission_balance: 2000, commission_status: 0, invite_user_id: 2, created_at: NOW - 7200, updated_at: NOW },
 ];
 
-const plans = [{ id: 1, name: '标准套餐', group_id: 1, prices: { monthly: 25, yearly: 200 } }];
+const plans = [
+  { id: 1, name: '标准套餐', group_id: 1, group: { id: 1, name: '基础组' }, prices: { monthly: 25, yearly: 200 }, transfer_enable: 100, speed_limit: null, device_limit: 3,
+    capacity_limit: null, reset_traffic_method: null, tags: ['热门'], content: '', show: true, sell: true, renew: true, sort: 1, users_count: 5, active_users_count: 4 },
+];
+
+const nodes = [
+  { id: 11, type: 'vless', name: '香港 01', code: null, host: 'hk1.example.com', port: 443, server_port: 443, group_ids: ['1'], groups: [{ id: 1, name: '基础组' }],
+    route_ids: [], parent_id: null, machine_id: 3, tags: ['IPLC'], rate: '1', show: 1, enabled: true, sort: 1, u: 1024 ** 3, d: 2 * 1024 ** 3, transfer_enable: null,
+    online: 6, is_online: 1, available_status: 2, last_check_at: NOW - 30, last_push_at: NOW - 30 },
+  { id: 12, type: 'trojan', name: '日本 02', code: 'jp2', host: 'jp2.example.com', port: 8443, server_port: 8443, group_ids: ['1'], groups: [{ id: 1, name: '基础组' }],
+    route_ids: [], parent_id: 11, machine_id: null, tags: [], rate: '1.5', show: 0, enabled: true, sort: 2, u: 0, d: 0, transfer_enable: 0,
+    online: 0, is_online: 0, available_status: 0, last_check_at: null, last_push_at: null },
+];
+
+const machines = [
+  { id: 3, name: '香港机房 A', notes: 'CN2', is_active: true, last_seen_at: NOW - 20, servers_count: 1, created_at: NOW - 86400,
+    load_status: { cpu: 37.5, mem: { total: 8 * 1024 ** 3, used: 6 * 1024 ** 3 }, disk: { total: 100 * 1024 ** 3, used: 20 * 1024 ** 3 }, updated_at: NOW - 20 } },
+];
+
+const routes = [{ id: 5, remarks: '屏蔽广告', match: ['geosite:category-ads-all'], action: 'block', action_value: null }];
 
 interface Captured { path: string; body: any }
 
@@ -65,7 +84,19 @@ async function mockApi(page: Page): Promise<Captured[]> {
       case '/plan/fetch':
         return json({ data: plans });
       case '/server/group/fetch':
-        return json({ data: [{ id: 1, name: '基础组' }] });
+        return json({ data: [{ id: 1, name: '基础组', users_count: 5, server_count: 2 }] });
+      case '/server/manage/getNodes':
+        return json({ data: nodes });
+      case '/server/machine/fetch':
+        return json({ data: machines });
+      case '/server/machine/save':
+        return json({ data: body.id ? true : { id: 4, token: 'tok-new', install_command: 'curl -fsSL x | sudo bash -s -- --token tok-new' } });
+      case '/server/machine/nodes':
+        return json({ data: [] });
+      case '/server/machine/history':
+        return json({ data: [] });
+      case '/server/route/fetch':
+        return json({ data: routes });
       case '/user/fetch': {
         const idFilter = body?.filter?.find((f: any) => f.id === 'id');
         let list = users;
@@ -205,5 +236,84 @@ test('界面风格可切换并记住；快速跳转能按邮箱搜用户', async
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/#\/users\?q=alice/);
   await expect(page.getByText('alice@example.com')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('套餐：编辑提交与旧后台一致的字段；开关只改单个字段', async ({ page }) => {
+  const errors = collectErrors(page);
+  const captured = await mockApi(page);
+  await login(page);
+  await page.goto('/assets/admin-next/#/plans');
+  await expect(page.getByText('标准套餐', { exact: true })).toBeVisible();
+
+  await page.locator('label.switch').filter({ has: page.getByRole('switch', { name: '标准套餐 新购' }) }).click();
+  await expect.poll(() => captured.find((c) => c.path === '/plan/update')?.body).toEqual({ id: 1, sell: false });
+
+  await page.getByText('标准套餐', { exact: true }).click();
+  await page.locator('.drawer label:has-text("月付") input').fill('30');
+  await page.getByRole('button', { name: '按月付价自动计算' }).click();
+  await expect(page.locator('.drawer label:has-text("季付") input')).toHaveValue('85.5');
+  await page.getByRole('button', { name: '保存' }).click();
+  await expect.poll(() => captured.find((c) => c.path === '/plan/save')?.body).toEqual({
+    id: 1, name: '标准套餐', group_id: 1, tags: ['热门'], content: '', transfer_enable: 100,
+    prices: { monthly: 30, quarterly: 85.5, half_yearly: 162, yearly: 306, two_yearly: 576, three_yearly: 810, onetime: null, reset_traffic: null },
+    speed_limit: null, capacity_limit: null, device_limit: 3, reset_traffic_method: null, force_update: false,
+  });
+  expect(errors).toEqual([]);
+});
+
+test('节点：开关、批量操作和排序的请求格式', async ({ page }) => {
+  const errors = collectErrors(page);
+  const captured = await mockApi(page);
+  await login(page);
+  await page.goto('/assets/admin-next/#/nodes');
+  await expect(page.getByText('hk1.example.com:443')).toBeVisible();
+  await expect(page.getByText('ID 11 → 12 · jp2')).toBeVisible();
+
+  await page.locator('label.switch').filter({ has: page.getByRole('switch', { name: '日本 02 显示' }) }).click();
+  await expect.poll(() => captured.find((c) => c.path === '/server/manage/update')?.body).toEqual({ id: 12, show: 1 });
+
+  await page.locator('thead input[type=checkbox]').check();
+  await page.locator('.bulk-bar').getByRole('button', { name: '停用' }).click();
+  await expect.poll(() => captured.find((c) => c.path === '/server/manage/batchUpdate')?.body).toEqual({ ids: [11, 12], enabled: false });
+
+  await page.getByRole('button', { name: '调整顺序' }).click();
+  await page.getByRole('button', { name: '下移' }).first().click();
+  await page.getByRole('button', { name: '保存排序' }).click();
+  await expect.poll(() => captured.find((c) => c.path === '/server/manage/sort')?.body).toEqual([{ id: 12, order: 1 }, { id: 11, order: 2 }]);
+  expect(errors).toEqual([]);
+});
+
+test('服务器、路由、权限组：保存请求格式', async ({ page }) => {
+  const errors = collectErrors(page);
+  const captured = await mockApi(page);
+  await login(page);
+
+  await page.goto('/assets/admin-next/#/machines');
+  await expect(page.getByText('香港机房 A')).toBeVisible();
+  await page.getByRole('button', { name: '添加服务器' }).click();
+  await page.locator('.modal label:has-text("名称") input').fill('东京 01');
+  await page.locator('.modal').getByRole('button', { name: '添加' }).click();
+  await expect(page.getByText('curl -fsSL x | sudo bash -s -- --token tok-new')).toBeVisible();
+  expect(captured.find((c) => c.path === '/server/machine/save')?.body).toEqual({ name: '东京 01', notes: null, is_active: true });
+  await page.getByRole('button', { name: '完成' }).click();
+
+  await page.goto('/assets/admin-next/#/routes');
+  await expect(page.getByText('屏蔽广告')).toBeVisible();
+  await page.getByRole('button', { name: '添加路由' }).click();
+  await page.locator('.modal label:has-text("备注") input').fill('走代理');
+  await page.locator('.modal label:has-text("匹配规则") textarea').fill('google.com\n\n  youtube.com ');
+  await page.locator('.modal').getByRole('radio', { name: '转发', exact: true }).click();
+  await page.locator('.modal label:has-text("转发标签") input').fill('proxy-hk');
+  await page.locator('.modal').getByRole('button', { name: '添加' }).click();
+  await expect.poll(() => captured.find((c) => c.path === '/server/route/save')?.body).toEqual({
+    remarks: '走代理', match: ['google.com', 'youtube.com'], action: 'proxy', action_value: 'proxy-hk',
+  });
+
+  await page.goto('/assets/admin-next/#/server-groups');
+  await page.getByText('基础组').first().click();
+  await page.locator('.modal label:has-text("组名") input').fill('基础组 A');
+  await page.locator('.modal').getByRole('button', { name: '保存' }).click();
+  await expect.poll(() => captured.find((c) => c.path === '/server/group/save')?.body).toEqual({ id: 1, name: '基础组 A' });
   expect(errors).toEqual([]);
 });

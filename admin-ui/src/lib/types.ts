@@ -4,11 +4,100 @@ export interface Plan {
   id: number;
   name: string;
   group_id: number | null;
+  group?: { id: number; name: string } | null;
+  /** 单位 GB */
   transfer_enable?: number;
-  prices?: Record<string, number | null> | null;
+  prices?: Record<string, number | string | null> | null;
   show?: boolean;
   sell?: boolean;
+  renew?: boolean;
+  sort?: number | null;
+  content?: string | null;
+  tags?: string[] | null;
+  /** Mbps，null 表示不限 */
+  speed_limit?: number | null;
+  device_limit?: number | null;
+  capacity_limit?: number | null;
+  /** null 跟随系统设置，0 每月首日，1 每月购买日，2 不重置，3 每年首日，4 每年购买日 */
+  reset_traffic_method?: number | null;
+  users_count?: number;
+  active_users_count?: number;
 }
+
+export const RESET_METHODS: Array<{ value: number | null; label: string }> = [
+  { value: null, label: '跟随系统设置' },
+  { value: 0, label: '每月首日' },
+  { value: 1, label: '每月购买日' },
+  { value: 2, label: '不重置' },
+  { value: 3, label: '每年首日' },
+  { value: 4, label: '每年购买日' },
+];
+
+export interface ServerRoute {
+  id: number;
+  remarks: string;
+  match: string[];
+  action: 'block' | 'direct' | 'dns' | 'proxy';
+  action_value: string | null;
+}
+
+export interface Machine {
+  id: number;
+  name: string;
+  notes: string | null;
+  is_active: boolean;
+  last_seen_at: number | null;
+  load_status: { cpu?: number; mem?: { total: number; used: number }; disk?: { total: number; used: number }; [k: string]: unknown } | null;
+  servers_count: number;
+  created_at: number;
+}
+
+export interface ServerNode {
+  id: number;
+  type: string;
+  name: string;
+  code: string | null;
+  host: string;
+  port: string | number;
+  server_port: number;
+  group_ids: Array<number | string> | null;
+  groups?: Array<{ id: number; name: string }>;
+  route_ids: Array<number | string> | null;
+  parent_id: number | null;
+  parent?: { id: number; name: string } | null;
+  machine_id: number | null;
+  tags: string[] | null;
+  rate: string | number;
+  rate_time_enable?: boolean;
+  show: boolean | number;
+  enabled: boolean;
+  sort: number | null;
+  u: number;
+  d: number;
+  transfer_enable: number | null;
+  online: number | string;
+  online_conn?: number;
+  is_online: number;
+  /** 0 离线，1 在线但未推送，2 正常 */
+  available_status: 0 | 1 | 2;
+  last_check_at: number | null;
+  last_push_at: number | null;
+  load_status?: { cpu?: number; mem?: { total: number; used: number } } | null;
+}
+
+export const NODE_TYPES: Array<{ value: string; label: string; color: string }> = [
+  { value: 'shadowsocks', label: 'Shadowsocks', color: '#489851' },
+  { value: 'vmess', label: 'VMess', color: '#CB3180' },
+  { value: 'trojan', label: 'Trojan', color: '#EBB749' },
+  { value: 'hysteria', label: 'Hysteria', color: '#5684e6' },
+  { value: 'vless', label: 'VLESS', color: '#1a1a1a' },
+  { value: 'tuic', label: 'TUIC', color: '#00C853' },
+  { value: 'socks', label: 'SOCKS', color: '#2196F3' },
+  { value: 'naive', label: 'Naive', color: '#9C27B0' },
+  { value: 'http', label: 'HTTP', color: '#FF5722' },
+  { value: 'mieru', label: 'Mieru', color: '#4CAF50' },
+  { value: 'anytls', label: 'AnyTLS', color: '#7E57C2' },
+];
 
 export interface ServerGroup {
   id: number;

@@ -43,18 +43,21 @@ interface FieldProps {
   className?: string;
   /** 占满两列 */
   full?: boolean;
+  /** 内容是一组按钮（如分段选择）时用 div，避免点 label 任意位置都触发第一个按钮 */
+  group?: boolean;
 }
 
-export function Field({ label, hint, required, children, className, full }: FieldProps) {
+export function Field({ label, hint, required, children, className, full, group }: FieldProps) {
+  const Tag = group ? 'div' : 'label';
   return (
-    <label className={classNames('field', full && 'field-full', className)}>
+    <Tag className={classNames('field', full && 'field-full', className)} role={group ? 'group' : undefined}>
       <span className="field-label">
         {label}
         {required && <span className="req">*</span>}
       </span>
       {children}
       {hint && <span className="field-hint">{hint}</span>}
-    </label>
+    </Tag>
   );
 }
 

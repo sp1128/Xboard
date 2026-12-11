@@ -10,6 +10,11 @@ import { LoginPage } from './pages/Login';
 const DashboardPage = lazy(() => import('./pages/Dashboard'));
 const UsersPage = lazy(() => import('./pages/users/UsersPage'));
 const OrdersPage = lazy(() => import('./pages/orders/OrdersPage'));
+const PlansPage = lazy(() => import('./pages/plans/PlansPage'));
+const NodesPage = lazy(() => import('./pages/servers/NodesPage'));
+const MachinesPage = lazy(() => import('./pages/servers/MachinesPage'));
+const GroupsPage = lazy(() => import('./pages/servers/GroupsPage'));
+const RoutesPage = lazy(() => import('./pages/servers/RoutesPage'));
 
 function Protected() {
   const { token } = useAuth();
@@ -31,6 +36,11 @@ const router = createHashRouter([
       { path: '/', element: <DashboardPage /> },
       { path: '/users', element: <UsersPage /> },
       { path: '/orders', element: <OrdersPage /> },
+      { path: '/plans', element: <PlansPage /> },
+      { path: '/nodes', element: <NodesPage /> },
+      { path: '/machines', element: <MachinesPage /> },
+      { path: '/server-groups', element: <GroupsPage /> },
+      { path: '/routes', element: <RoutesPage /> },
       { path: '/sign-in', element: <Navigate to="/" replace /> },
       { path: '*', element: <Empty title="页面不存在" description="请从左侧菜单进入" /> },
     ],

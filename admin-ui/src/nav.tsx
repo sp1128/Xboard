@@ -47,11 +47,11 @@ export function buildNav(): NavGroup[] {
     {
       label: '订阅与节点',
       items: [
-        { label: '套餐管理', icon: <Boxes size={18} />, legacy: '/finance/plan' },
-        { label: '节点管理', icon: <Network size={18} />, legacy: '/server/manage' },
-        { label: '服务器管理', icon: <Server size={18} />, legacy: '/server/machine' },
-        { label: '权限组', icon: <Shield size={18} />, legacy: '/server/group' },
-        { label: '路由管理', icon: <Route size={18} />, legacy: '/server/route' },
+        { label: '套餐管理', icon: <Boxes size={18} />, to: '/plans' },
+        { label: '节点管理', icon: <Network size={18} />, to: '/nodes' },
+        { label: '服务器管理', icon: <Server size={18} />, to: '/machines' },
+        { label: '权限组', icon: <Shield size={18} />, to: '/server-groups' },
+        { label: '路由管理', icon: <Route size={18} />, to: '/routes' },
       ],
     },
     {
