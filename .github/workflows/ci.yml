@@ -111,3 +111,52 @@ jobs:
       # 拦截调用了未定义函数/变量的情况（如 PR #15 误删 isMobileLike 导致支付失败）
       - name: 运行 ESLint（no-undef）
         run: npm run lint:theme
+
+  admin-ui:
+    name: 新版后台检查
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: admin-ui
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: admin-ui/package-lock.json
+
+      - name: 安装依赖
+        run: npm ci --no-audit --no-fund
+
+      # TypeScript 会拦截未定义的函数/变量、字段名写错等问题
+      - name: 类型检查
+        run: npm run typecheck
+
+      - name: ESLint
+        run: npm run lint
+
+      # 构建产物提交在 public/assets/admin-next，服务器部署不跑 Node；这里确认产物与源码一致
+      - name: 构建并确认产物已提交
+        run: |
+          npm run build
+          if [ -n "$(git status --porcelain -- ../public/assets/admin-next)" ]; then
+            git status --porcelain -- ../public/assets/admin-next
+            echo "::error::public/assets/admin-next 与源码不一致：请在 admin-ui 目录运行 npm run build 并提交产物"
+            exit 1
+          fi
+
+      - name: 安装 Playwright 浏览器
+        run: npx playwright install --with-deps chromium
+
+      - name: 冒烟测试
+        run: npm run test:e2e -- --trace off
+
+      - name: 上传测试报告
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: admin-ui-playwright-report
+          path: admin-ui/playwright-report
+          retention-days: 7

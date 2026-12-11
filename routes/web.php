@@ -96,6 +96,16 @@ Route::get('/' . admin_setting('secure_path', admin_setting('frontend_admin_path
     ]);
 });
 
+// 新版后台（逐模块替换旧后台，未迁移的页面会跳回旧后台；两者共用登录态）
+Route::get('/' . admin_setting('secure_path', admin_setting('frontend_admin_path', hash('crc32b', config('app.key')))) . '/next', function () {
+    return view('admin-next', [
+        'title' => admin_setting('app_name', 'XBoard'),
+        'version' => app(UpdateService::class)->getCurrentVersion(),
+        'logo' => admin_setting('logo'),
+        'secure_path' => admin_setting('secure_path', admin_setting('frontend_admin_path', hash('crc32b', config('app.key'))))
+    ]);
+});
+
 // 邀请奖励管理页（独立 Blade 页，后台登录态经 localStorage 的 admin token 调管理接口；无 token 时提示先登录后台）
 Route::get('/' . admin_setting('secure_path', admin_setting('frontend_admin_path', hash('crc32b', config('app.key')))) . '/invite-rewards', function () {
     return view('admin.invite-rewards', [
