@@ -428,3 +428,91 @@ export interface PagedWithMeta<T> {
   data: T[];
   pagination: { current_page: number; last_page: number; per_page: number; total: number };
 }
+
+// ---------- 第四档 ----------
+
+export interface PaymentMethod {
+  id: number;
+  uuid: string;
+  payment: string;
+  name: string;
+  icon: string | null;
+  config: Record<string, unknown> | null;
+  notify_domain: string | null;
+  notify_url: string;
+  /** 固定手续费，单位分 */
+  handling_fee_fixed: number | null;
+  /** 百分比手续费 */
+  handling_fee_percent: number | string | null;
+  enable: boolean | number;
+  sort: number | null;
+  created_at?: number;
+  updated_at?: number;
+}
+
+export interface PluginInfo {
+  code: string;
+  name: string;
+  version: string;
+  description: string;
+  author: string;
+  type: 'feature' | 'payment' | string;
+  is_installed: boolean;
+  is_enabled: boolean;
+  is_protected: boolean;
+  can_be_deleted: boolean;
+  config: Record<string, any>;
+  readme: string;
+  need_upgrade: boolean;
+  admin_menus?: unknown;
+  admin_crud?: unknown;
+}
+
+export interface ThemeConfigField {
+  label: string;
+  placeholder?: string;
+  field_name: string;
+  field_type: 'input' | 'select' | 'textarea' | string;
+  select_options?: Record<string, string>;
+  default_value?: string;
+}
+
+export interface ThemeInfo {
+  name: string;
+  description?: string;
+  version?: string;
+  images?: string;
+  configs?: ThemeConfigField[];
+  can_delete: boolean;
+  is_system: boolean;
+}
+
+export interface MailTemplateSummary {
+  name: string;
+  label: string;
+  customized: boolean;
+  subject: string | null;
+  updated_at: number | null;
+}
+
+export interface MailTemplateDetail {
+  name: string;
+  label: string;
+  required_vars: string[];
+  optional_vars: string[];
+  customized: boolean;
+  subject: string;
+  content: string;
+}
+
+export interface AuditLog {
+  id: number;
+  admin_id: number;
+  admin?: { id: number; email: string } | null;
+  action: string;
+  method: string;
+  uri: string;
+  request_data: string | null;
+  ip: string | null;
+  created_at: number;
+}

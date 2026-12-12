@@ -111,3 +111,12 @@ export async function copyText(text: string): Promise<boolean> {
     return ok;
   }
 }
+
+/** Horizon 的统计周期（分钟）转成易读文字：60 → 1 小时，10080 → 7 天 */
+export function formatMinutes(min: number | null | undefined): string {
+  if (min == null || Number.isNaN(Number(min))) return '-';
+  const m = Number(min);
+  if (m % 1440 === 0) return `${m / 1440} 天`;
+  if (m % 60 === 0) return `${m / 60} 小时`;
+  return `${m} 分钟`;
+}

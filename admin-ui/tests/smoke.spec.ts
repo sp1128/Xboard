@@ -78,7 +78,12 @@ async function mockApi(page: Page): Promise<Captured[] & { gets: Array<{ path: s
     const req = route.request();
     const url = new URL(req.url());
     const path = url.pathname.replace('/api/v2', '').replace(/^\/admin/, '');
-    const body = req.postData() ? JSON.parse(req.postData()!) : null;
+    let body: any = null;
+    try {
+      body = req.postData() ? JSON.parse(req.postData()!) : null;
+    } catch {
+      body = req.postData(); // 上传文件（multipart）
+    }
     if (req.method() === 'POST') captured.push({ path, body });
     else captured.gets.push({ path, query: Object.fromEntries(url.searchParams) });
     const json = (data: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
@@ -169,6 +174,65 @@ async function mockApi(page: Page): Promise<Captured[] & { gets: Array<{ path: s
         return json({ data: { max_hold: 3, valid_days: 30, monthly_reset_limit: 2, topup_rate_percent: 20, topup_cap_gb: 100, min_paid_amount_yuan: 10, trial_plan_id: 0, fixed_credential_excluded_plan_ids: [] }, message: '保存成功' });
       case '/invite-reward/grant':
         return json({ message: '发放成功', data: { id: 102 } });
+      case '/config/fetch': {
+        const all: Record<string, unknown> = {
+          site: { app_name: 'Xboard', app_description: 'best', app_url: 'https://a.example.com', logo: null, force_https: 0, stop_register: 0, subscribe_url: null, tos_url: null, try_out_plan_id: 0, try_out_hour: 1, currency: 'CNY', currency_symbol: '¥', ticket_must_wait_reply: false },
+          safe: { email_verify: false, safe_mode_enable: false, secure_path: 'admin', email_whitelist_enable: false, email_whitelist_suffix: ['gmail.com'], email_gmail_limit_enable: false, captcha_enable: true, captcha_type: 'turnstile', recaptcha_key: '', recaptcha_site_key: '', recaptcha_v3_secret_key: '', recaptcha_v3_site_key: '', recaptcha_v3_score_threshold: 0.5, turnstile_secret_key: '****************', turnstile_site_key: 'site-old', register_limit_by_ip_enable: false, register_limit_count: 3, register_limit_expire: 60, password_limit_enable: true, password_limit_count: 5, password_limit_expire: 60, recaptcha_enable: true },
+          invite: { invite_force: false, invite_commission: 10, invite_gen_limit: 5, invite_never_expire: false, commission_first_time_enable: true, commission_auto_check_enable: true, commission_withdraw_limit: 100, commission_withdraw_method: ['支付宝', 'USDT'], withdraw_close_enable: false, commission_distribution_enable: false, commission_distribution_l1: null, commission_distribution_l2: null, commission_distribution_l3: null },
+          subscribe: { plan_change_enable: true, reset_traffic_method: 0, surplus_enable: true, new_order_event_id: 0, renew_order_event_id: 0, change_order_event_id: 0, show_info_to_server_enable: false, show_protocol_to_server_enable: false, default_remind_expire: true, default_remind_traffic: true, subscribe_path: 's' },
+          server: { server_token: '****************', server_pull_interval: 60, server_push_interval: 60, device_limit_mode: 0, server_ws_enable: true, server_ws_url: '' },
+          email: { email_host: null, email_port: null, email_username: null, email_password: '', email_encryption: null, email_from_address: null, remind_mail_enable: false },
+          telegram: { telegram_bot_enable: false, telegram_bot_token: '', telegram_webhook_url: null, telegram_discuss_link: null },
+          app: { windows_version: '', windows_download_url: '', macos_version: '', macos_download_url: '', android_version: '', android_download_url: '' },
+          subscribe_template: { subscribe_template_singbox: '{}', subscribe_template_clash: 'mixed-port: 7890', subscribe_template_clashmeta: 'a', subscribe_template_stash: 'b', subscribe_template_surge: 'c', subscribe_template_surfboard: 'd' },
+        };
+        const key = url.searchParams.get('key');
+        return json({ data: key ? { [key]: all[key] } : all });
+      }
+      case '/payment/fetch':
+        return json({ data: [
+          { id: 1, uuid: 'u1', payment: 'EPay', name: '支付宝', icon: null, config: { url: 'https://pay.example.com', pid: '1001', key: '****************' }, notify_domain: null, notify_url: 'https://a.example.com/api/v1/guest/payment/notify/EPay/u1', handling_fee_fixed: 29, handling_fee_percent: '1.50', enable: true, sort: 1 },
+          { id: 2, uuid: 'u2', payment: 'EPay', name: '微信支付', icon: null, config: {}, notify_domain: null, notify_url: 'https://a.example.com/api/v1/guest/payment/notify/EPay/u2', handling_fee_fixed: null, handling_fee_percent: null, enable: false, sort: 2 },
+        ] });
+      case '/payment/getPaymentMethods':
+        return json({ data: ['EPay'] });
+      case '/payment/getPaymentForm':
+        return json({ data: {
+          url: { type: 'string', label: '支付网关地址', placeholder: '', description: '', value: body.id ? 'https://pay.example.com' : '', options: [] },
+          pid: { type: 'string', label: '商户ID', placeholder: '', description: '', value: body.id ? '1001' : '', options: [] },
+          key: { type: 'string', label: '通信密钥', placeholder: '', description: '', value: body.id ? '****************' : '', options: [] },
+        } });
+      case '/plugin/getPlugins':
+        return json({ data: [
+          { code: 'telegram', name: 'Telegram Bot 集成', version: '1.0.1', description: 'Telegram Bot 消息处理', author: 'XBoard Team', type: 'feature', is_installed: true, is_enabled: true, is_protected: true, can_be_deleted: false, config: {}, readme: '# 说明', need_upgrade: false },
+          { code: 'epay', name: 'EPay', version: '1.0.0', description: '易支付', author: 'XBoard', type: 'payment', is_installed: false, is_enabled: false, is_protected: true, can_be_deleted: false, config: {}, readme: '', need_upgrade: false },
+        ] });
+      case '/plugin/config':
+        if (req.method() === 'POST') return json({ message: '配置更新成功' });
+        return json({ data: {
+          enable_ticket_notify: { type: 'boolean', label: '开启工单通知', description: '', value: true, options: [] },
+          start_welcome_title: { type: 'string', label: '欢迎标题', description: '', value: '欢迎', options: [] },
+        } });
+      case '/plugin/install':
+        return json({ message: '插件安装成功' });
+      case '/theme/getThemes':
+        return json({ data: { active: 'Xboard', themes: { Xboard: { name: 'Xboard', description: '默认主题', version: '1.0.0', images: '', can_delete: false, is_system: true, configs: [{ label: '主题色', field_name: 'theme_color', field_type: 'select', select_options: { default: '默认', blue: '蓝色' }, default_value: 'default' }, { label: '背景', field_name: 'background_url', field_type: 'input' }] } } } });
+      case '/theme/getThemeConfig':
+        return json({ data: { theme_color: 'default', background_url: '' } });
+      case '/mail/template/list':
+        return json({ data: [{ name: 'verify', label: '邮箱验证码', customized: false, subject: null, updated_at: null }, { name: 'notify', label: '站点通知', customized: true, subject: '通知', updated_at: NOW }] });
+      case '/mail/template/get':
+        return json({ data: { name: url.searchParams.get('name'), label: '邮箱验证码', required_vars: ['code'], optional_vars: ['name', 'url'], customized: false, subject: 'Xboard - 邮箱验证码', content: '<p>您的验证码是：{{code}}</p>' } });
+      case '/system/getSystemStatus':
+        return json({ data: { schedule: true, horizon: false, schedule_last_runtime: NOW - 30 } });
+      case '/system/getQueueWorkload':
+        return json({ data: [{ name: 'default', length: 3, wait: 1, processes: 2 }] });
+      case '/system/getQueueMasters':
+        return json([]);
+      case '/system/getHorizonFailedJobs':
+        return json({ data: [{ id: 'job-1', queue: 'send_email', name: 'App\\Jobs\\SendEmailJob', exception: 'Connection refused\n#0 trace', payload: '{"a":1}', failed_at: String(NOW - 60) }], total: 1, current: 1, page_size: 20 });
+      case '/system/getAuditLog':
+        return json({ data: [{ id: 1, admin_id: 1, admin: { id: 1, email: 'admin@example.com' }, action: 'payment.save', method: 'POST', uri: '/api/v2/admin/payment/save', request_data: '{"name":"支付宝"}', ip: '127.0.0.1', created_at: NOW }], total: 1 });
       default:
         return json({ data: true });
     }
@@ -544,5 +608,115 @@ test('邀请奖励与流量重置记录：发放、规则保存、作废、筛�
   await expect(page.getByText('用户反馈', { exact: true })).toBeVisible();
   await page.getByRole('combobox', { name: '触发方式' }).selectOption('cron');
   await expect.poll(() => captured.gets.filter((g) => g.path === '/traffic-reset/logs').pop()?.query).toEqual({ trigger_source: 'cron', page: '1', per_page: '20' });
+  expect(errors).toEqual([]);
+});
+
+test('系统配置：只提交改动字段，敏感字段不改不提交，0/1 开关保持数字', async ({ page }) => {
+  const errors = collectErrors(page);
+  const captured = await mockApi(page);
+  await login(page);
+  await page.goto('/assets/admin-next/#/settings/site');
+  await page.locator('label:has-text("站点名称") input').fill('星屿加速');
+  await page.locator('.setting-switch').filter({ hasText: '停止新用户注册' }).locator('label.switch').click();
+  await expect(page.getByText('有 2 项修改尚未保存')).toBeVisible();
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect.poll(() => captured.find((c) => c.path === '/config/save')?.body).toEqual({ app_name: '星屿加速', stop_register: 1 });
+
+  captured.length = 0;
+  await page.getByRole('tab', { name: '安全设置' }).click();
+  await expect(page.getByText('已设置', { exact: true })).toBeVisible();
+  await page.locator('label:has-text("Turnstile 站点密钥") input').fill('site-new');
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect.poll(() => captured.find((c) => c.path === '/config/save')?.body).toEqual({ turnstile_site_key: 'site-new' });
+
+  captured.length = 0;
+  await page.getByRole('textbox', { name: 'Turnstile 密钥' }).fill('new-secret');
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect.poll(() => captured.find((c) => c.path === '/config/save')?.body).toEqual({ turnstile_secret_key: 'new-secret' });
+
+  // 未保存时切换分组要确认
+  await page.getByRole('tab', { name: '邀请与佣金' }).click();
+  await page.getByRole("textbox", { name: "提现方式" }).fill('支付宝,USDT,微信');
+  await page.getByRole('tab', { name: '节点通信' }).click();
+  await expect(page.getByText('放弃未保存的修改？')).toBeVisible();
+  await page.locator('.modal').getByRole('button', { name: '取消' }).click();
+  captured.length = 0;
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect.poll(() => captured.find((c) => c.path === '/config/save')?.body).toEqual({ commission_withdraw_method: ['支付宝', 'USDT', '微信'] });
+  expect(errors).toEqual([]);
+});
+
+test('支付：固定手续费元转分，编辑时密钥掩码原样发回', async ({ page }) => {
+  const captured = await mockApi(page);
+  await login(page);
+  await page.goto('/assets/admin-next/#/payments');
+  await expect(page.getByText('1.5% + ¥0.29')).toBeVisible();
+  await page.getByRole('button', { name: '添加支付方式' }).click();
+  await page.locator('.drawer label:has-text("显示名称") input').fill('USDT');
+  await page.locator('.drawer label:has-text("支付接口") select').selectOption('EPay');
+  await page.locator('.drawer label:has-text("支付网关地址") input').fill('https://p.example.com');
+  await page.locator('.drawer label:has-text("商户ID") input').fill('9');
+  await page.locator('.drawer label:has-text("通信密钥") input').fill('k-123');
+  await page.locator('.drawer label:has-text("固定手续费") input').fill('0.29');
+  await page.locator('.drawer label:has-text("百分比手续费") input').fill('2');
+  await page.locator('.drawer').getByRole('button', { name: '保存' }).click();
+  await expect.poll(() => captured.find((c) => c.path === '/payment/save')?.body).toEqual({
+    name: 'USDT', icon: null, payment: 'EPay', config: { url: 'https://p.example.com', pid: '9', key: 'k-123' }, notify_domain: null, handling_fee_fixed: 29, handling_fee_percent: 2,
+  });
+
+  captured.length = 0;
+  await page.locator('.pay-card').filter({ hasText: '支付宝' }).getByRole('button', { name: '编辑' }).click();
+  await expect(page.locator('.drawer .secret-set')).toBeVisible();
+  await page.locator('.drawer').getByRole('button', { name: '保存' }).click();
+  await expect.poll(() => captured.find((c) => c.path === '/payment/save')?.body).toEqual({
+    id: 1, name: '支付宝', icon: null, payment: 'EPay', config: { url: 'https://pay.example.com', pid: '1001', key: '****************' }, notify_domain: null, handling_fee_fixed: 29, handling_fee_percent: 1.5,
+  });
+  await page.locator('label.switch').filter({ has: page.getByRole('switch', { name: '微信支付 启用' }) }).click();
+  await expect.poll(() => captured.find((c) => c.path === '/payment/show')?.body).toEqual({ id: 2 });
+});
+
+test('插件、主题、邮件模板：请求格式', async ({ page }) => {
+  const errors = collectErrors(page);
+  const captured = await mockApi(page);
+  await login(page);
+  await page.goto('/assets/admin-next/#/plugins');
+  await page.locator('.plugin-list > li').filter({ hasText: 'EPay' }).getByRole('button', { name: '安装' }).click();
+  await expect.poll(() => captured.find((c) => c.path === '/plugin/install')?.body).toEqual({ code: 'epay' });
+  await page.locator('.plugin-list > li').filter({ hasText: 'Telegram' }).getByRole('button', { name: '配置' }).click();
+  await page.locator('.drawer label:has-text("欢迎标题") input').fill('你好');
+  await page.locator('.drawer').getByRole('button', { name: '保存' }).click();
+  await expect.poll(() => captured.find((c) => c.path === '/plugin/config')?.body).toEqual({ code: 'telegram', config: { enable_ticket_notify: true, start_welcome_title: '你好' } });
+
+  await page.goto('/assets/admin-next/#/themes');
+  await page.getByRole('button', { name: '主题设置' }).click();
+  await page.locator('.drawer label:has-text("主题色") select').selectOption('blue');
+  await page.locator('.drawer').getByRole('button', { name: '保存' }).click();
+  await expect.poll(() => captured.find((c) => c.path === '/theme/saveThemeConfig')?.body).toEqual({ name: 'Xboard', config: { theme_color: 'blue', background_url: '' } });
+
+  await page.goto('/assets/admin-next/#/mail-templates');
+  const ta = page.getByRole('textbox', { name: '模板内容' });
+  await ta.fill('<p>验证码</p>');
+  await page.getByRole('button', { name: '保存' }).click();
+  await expect(page.getByText('模板缺少必须的占位符')).toBeVisible();
+  await ta.click();
+  await page.getByRole('button', { name: /\{\{code\}\}/ }).click();
+  await page.getByRole('button', { name: '保存' }).click();
+  await expect.poll(() => captured.find((c) => c.path === '/mail/template/save')?.body).toEqual({ name: 'verify', subject: 'Xboard - 邮箱验证码', content: '<p>验证码</p>{{code}}' });
+  expect(errors).toEqual([]);
+});
+
+test('系统状态：运行状态、失败任务、操作日志 @mobile', async ({ page }) => {
+  const errors = collectErrors(page);
+  const captured = await mockApi(page);
+  await login(page);
+  await page.goto('/assets/admin-next/#/system');
+  await expect(page.getByText('运行中').first()).toBeVisible();
+  await expect(page.getByText('没有检测到运行中的 Horizon')).toBeVisible();
+  await page.getByRole('tab', { name: '失败任务' }).click();
+  await page.getByText('send_email').click();
+  await expect(page.locator('.job-detail')).toContainText('Connection refused');
+  await page.getByRole('tab', { name: '操作日志' }).click();
+  await page.locator('.link-btn').filter({ hasText: 'payment.save' }).click();
+  await expect.poll(() => captured.gets.filter((g) => g.path === '/system/getAuditLog').pop()?.query).toEqual({ current: '1', page_size: '20', action: 'payment.save' });
   expect(errors).toEqual([]);
 });
