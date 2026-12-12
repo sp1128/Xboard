@@ -50,16 +50,37 @@ const machines = [
 
 const routes = [{ id: 5, remarks: '屏蔽广告', match: ['geosite:category-ads-all'], action: 'block', action_value: null }];
 
+const tickets = [
+  { id: 31, user_id: 7, subject: '节点连不上', level: 2, status: 0, reply_status: 0, user: users[0], created_at: NOW - 7200, updated_at: NOW - 600 },
+  { id: 32, user_id: 8, subject: '发票开具', level: 0, status: 1, reply_status: 1, user: users[1], created_at: NOW - 86400, updated_at: NOW - 80000 },
+];
+const notices = [
+  { id: 41, title: '春节活动', content: '**全场八折**', img_url: null, tags: ['活动'], show: true, sort: 1, created_at: NOW - 86400, updated_at: NOW },
+  { id: 42, title: '维护通知', content: '今晚维护', img_url: null, tags: [], show: false, sort: 2, created_at: NOW - 3600, updated_at: NOW },
+];
+const knowledge = [
+  { id: 51, title: 'Windows 教程', category: '使用教程', show: true, updated_at: NOW - 3600 },
+  { id: 52, title: '常见问题', category: '帮助', show: false, updated_at: NOW - 7200 },
+];
+const coupons = [
+  { id: 61, code: 'NEWYEAR', name: '新年券', type: 2, value: 20, show: true, limit_use: 100, limit_use_with_user: 1, limit_plan_ids: ['1'], limit_period: ['monthly'], started_at: NOW - 86400, ended_at: NOW + 86400 * 6, created_at: NOW - 86400 },
+];
+const giftTemplates = [
+  { id: 71, name: '新人礼包', description: null, type: 1, status: true, conditions: [], rewards: { balance: 1000, transfer_enable: 10 * 1024 ** 3, random_rewards: [] }, limits: [], special_config: [], icon: null, background_image: null, theme_color: '#1890ff', sort: 0, created_at: NOW, updated_at: NOW },
+];
+
 interface Captured { path: string; body: any }
 
-async function mockApi(page: Page): Promise<Captured[]> {
-  const captured: Captured[] = [];
+async function mockApi(page: Page): Promise<Captured[] & { gets: Array<{ path: string; query: Record<string, string> }> }> {
+  const captured = [] as unknown as Captured[] & { gets: Array<{ path: string; query: Record<string, string> }> };
+  captured.gets = [];
   await page.route('**/api/v2/**', async (route: Route) => {
     const req = route.request();
     const url = new URL(req.url());
     const path = url.pathname.replace('/api/v2', '').replace(/^\/admin/, '');
     const body = req.postData() ? JSON.parse(req.postData()!) : null;
     if (req.method() === 'POST') captured.push({ path, body });
+    else captured.gets.push({ path, query: Object.fromEntries(url.searchParams) });
     const json = (data: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
     switch (path) {
       case '/passport/auth/login':
@@ -112,6 +133,42 @@ async function mockApi(page: Page): Promise<Captured[]> {
         return json({ data: { ...orders.find((o) => o.id === body.id), user: { id: 7, email: 'alice@example.com' } } });
       case '/order/assign':
         return json({ data: 'newtradeno' });
+      case '/ticket/fetch':
+        if (url.searchParams.get('id')) {
+          const t = tickets.find((x) => String(x.id) === url.searchParams.get('id'))!;
+          return json({ data: { ...t, messages: [
+            { id: 1, ticket_id: t.id, user_id: t.user_id, message: '香港节点一直超时', is_from_admin: false, is_from_user: true, created_at: NOW - 7200 },
+            { id: 2, ticket_id: t.id, user_id: 1, message: '请问用的是哪个客户端？', is_from_admin: true, is_from_user: false, created_at: NOW - 3600 },
+          ] } });
+        }
+        return json({ data: tickets, total: tickets.length });
+      case '/notice/fetch':
+        return json({ data: notices });
+      case '/knowledge/fetch':
+        if (url.searchParams.get('id')) return json({ data: { ...knowledge[0], language: 'zh-CN', body: '# 第一步\n下载客户端' } });
+        return json({ data: knowledge });
+      case '/coupon/fetch':
+        return json({ data: coupons, total: coupons.length });
+      case '/coupon/update':
+        return route.fulfill({ status: 200, contentType: 'text/html', body: '' });
+      case '/gift-card/templates':
+        return json({ data: giftTemplates, total: 1, current_page: 1, last_page: 1, per_page: 1000 });
+      case '/gift-card/codes':
+        return json({ data: [{ id: 81, template_id: 71, template: giftTemplates[0], code: 'GCABC123', batch_id: 'batch-1', status: 0, user_id: null, user: null, used_at: null, expires_at: null, usage_count: 0, max_usage: 1, created_at: NOW }], total: 1, current_page: 1, last_page: 1, per_page: 20 });
+      case '/gift-card/generate-codes':
+        return json({ data: { batch_id: 'batch-2', count: body.count, message: '生成成功' } });
+      case '/traffic-reset/logs':
+        return json({ data: [{ id: 91, user_id: 7, user_email: 'alice@example.com', reset_type: 'manual', reset_type_name: '手动重置', reset_time: new Date().toISOString(), old_traffic: { upload: 1024 ** 3, download: 4 * 1024 ** 3, total: 5 * 1024 ** 3, formatted: '5 GB' }, new_traffic: { upload: 0, download: 0, total: 0, formatted: '0 B' }, trigger_source: 'manual', trigger_source_name: '手动触发', metadata: { reason: '用户反馈' } }], pagination: { current_page: 1, last_page: 1, per_page: 20, total: 1 } });
+      case '/traffic-reset/stats':
+        return json({ data: { total_resets: 3, auto_resets: 1, manual_resets: 1, cron_resets: 1 } });
+      case '/invite-reward/fetch':
+        return json({ data: [{ id: 101, user_id: 7, user_email: 'alice@example.com', invitee_email: 'bob@example.com', order_id: 2, type: 'reset', type_name: '重置卡', amount: 0, amount_gb: 0, status: 0, status_name: '未使用', created_at: NOW - 86400, expires_at: NOW + 86400 * 29, used_at: null }], pagination: { current_page: 1, last_page: 1, per_page: 20, total: 1 } });
+      case '/invite-reward/stats':
+        return json({ data: { total: 1, unused_reset: 1, unused_topup: 0, used: 0, expired: 0 } });
+      case '/invite-reward/config':
+        return json({ data: { max_hold: 3, valid_days: 30, monthly_reset_limit: 2, topup_rate_percent: 20, topup_cap_gb: 100, min_paid_amount_yuan: 10, trial_plan_id: 0, fixed_credential_excluded_plan_ids: [] }, message: '保存成功' });
+      case '/invite-reward/grant':
+        return json({ message: '发放成功', data: { id: 102 } });
       default:
         return json({ data: true });
     }
@@ -154,10 +211,10 @@ test('用户列表、编辑只提交改动字段并保留邀请人', async ({ pa
   const captured = await mockApi(page);
   await login(page);
   await page.goto('/assets/admin-next/#/users');
-  await expect(page.getByText('alice@example.com')).toBeVisible();
+  await expect(page.getByText('alice@example.com', { exact: true })).toBeVisible();
   await expect(page.getByText('bob@example.com')).toBeVisible();
 
-  await page.getByText('alice@example.com').click();
+  await page.getByText('alice@example.com', { exact: true }).click();
   await page.getByRole('tab', { name: '编辑资料' }).click();
   await page.locator('.drawer label:has-text("设备限制") input').fill('5');
   await page.getByRole('button', { name: '保存' }).click();
@@ -172,7 +229,7 @@ test('用户筛选参数与旧后台格式一致', async ({ page }) => {
   const captured = await mockApi(page);
   await login(page);
   await page.goto('/assets/admin-next/#/users?status=banned&plan=1&expire=expired');
-  await expect(page.getByText('alice@example.com')).toBeVisible();
+  await expect(page.getByText('alice@example.com', { exact: true })).toBeVisible();
   const fetches = captured.filter((c) => c.path === '/user/fetch' && c.body.pageSize !== 1);
   const last = fetches[fetches.length - 1].body;
   expect(last.filter).toEqual(expect.arrayContaining([
@@ -187,7 +244,7 @@ test('订单：分配订单金额按分提交、周期用旧版键；标记已�
   const captured = await mockApi(page);
   await login(page);
   await page.goto('/assets/admin-next/#/orders');
-  await expect(page.getByText('alice@example.com').first()).toBeVisible();
+  await expect(page.getByText('alice@example.com', { exact: true }).first()).toBeVisible();
 
   await page.getByRole('button', { name: '分配订单' }).click();
   await page.locator('.modal label:has-text("用户邮箱") input').fill('alice@example.com');
@@ -217,7 +274,7 @@ test('手机上能打开菜单和用户详情 @mobile', async ({ page, isMobile 
   await page.getByRole('button', { name: '打开菜单' }).click();
   await expect(page.getByRole('link', { name: '订单管理' })).toBeVisible();
   await page.getByRole('link', { name: '用户管理' }).click();
-  await page.getByText('alice@example.com').click();
+  await page.getByText('alice@example.com', { exact: true }).click();
   await expect(page.getByRole('tab', { name: '编辑资料' })).toBeVisible();
 });
 
@@ -237,7 +294,7 @@ test('界面风格可切换并记住；快速跳转能按邮箱搜用户', async
   await page.getByRole('dialog', { name: '快速跳转' }).getByLabel('搜索').fill('alice');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/#\/users\?q=alice/);
-  await expect(page.getByText('alice@example.com')).toBeVisible();
+  await expect(page.getByText('alice@example.com', { exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -363,5 +420,129 @@ test('节点表单：新建 Reality 节点、编辑时保留原有协议配置',
     protocol_settings: { tls: 2, flow: 'xtls-rprx-vision', network: 'tcp', network_settings: {}, reality_settings: { server_name: 'www.microsoft.com', server_port: 443, private_key: 'priv', public_key: 'pub' } },
   });
   expect(captured.find((c) => c.path === '/server/manage/save')?.body).not.toHaveProperty('id');
+  expect(errors).toEqual([]);
+});
+
+test('工单：默认看待回复、回车发送回复、关闭工单 @mobile', async ({ page }) => {
+  const errors = collectErrors(page);
+  const captured = await mockApi(page);
+  await login(page);
+  await page.goto('/assets/admin-next/#/tickets');
+  await expect(page.getByText('节点连不上', { exact: true })).toBeVisible();
+  expect(captured.find((c) => c.path === '/ticket/fetch' && c.body.pageSize === 20)?.body).toEqual({ pageSize: 20, current: 1, filter: [{ id: 'status', value: [0] }, { id: 'reply_status', value: [0] }], sort: [] });
+  await page.getByRole('button', { name: /节点连不上/ }).click();
+  await expect(page.getByText('请问用的是哪个客户端？')).toBeVisible();
+  const box = page.getByRole('textbox', { name: '回复内容' });
+  await box.fill('请换成 443 端口再试');
+  await box.press('Enter');
+  await expect.poll(() => captured.find((c) => c.path === '/ticket/reply')?.body).toEqual({ id: 31, message: '请换成 443 端口再试' });
+  await page.getByRole('button', { name: '关闭工单' }).click();
+  await page.locator('.modal').getByRole('button', { name: '关闭工单' }).click();
+  await expect.poll(() => captured.find((c) => c.path === '/ticket/close')?.body).toEqual({ id: 31 });
+  expect(errors).toEqual([]);
+});
+
+test('公告与知识库：保存、显示开关和排序的请求格式', async ({ page }) => {
+  const errors = collectErrors(page);
+  const captured = await mockApi(page);
+  await login(page);
+  await page.goto('/assets/admin-next/#/notices');
+  await expect(page.getByText('春节活动', { exact: true })).toBeVisible();
+  await page.locator('label.switch').filter({ has: page.getByRole('switch', { name: '维护通知 显示' }) }).click();
+  await expect.poll(() => captured.find((c) => c.path === '/notice/show')?.body).toEqual({ id: 42 });
+  await page.getByRole('button', { name: '添加公告' }).click();
+  await page.locator('.drawer label:has-text("标题") input').fill('新节点上线');
+  await page.getByRole('textbox', { name: '公告内容' }).fill('新加坡节点已上线');
+  await page.locator('.drawer .tag-input input').fill('上新');
+  await page.locator('.drawer .tag-input input').press('Enter');
+  await page.getByRole('button', { name: '发布' }).click();
+  await expect.poll(() => captured.find((c) => c.path === '/notice/save')?.body).toEqual({ title: '新节点上线', content: '新加坡节点已上线', img_url: null, tags: ['上新'], show: true });
+  await page.getByRole('button', { name: '调整顺序' }).click();
+  await page.getByRole('button', { name: '下移' }).first().click();
+  await page.getByRole('button', { name: '保存排序' }).click();
+  await expect.poll(() => captured.find((c) => c.path === '/notice/sort')?.body).toEqual({ ids: [42, 41] });
+
+  await page.goto('/assets/admin-next/#/knowledge');
+  await page.getByText('Windows 教程', { exact: true }).click();
+  await expect(page.getByRole('textbox', { name: '内容' })).toHaveValue('# 第一步\n下载客户端');
+  expect(captured.gets.find((g) => g.path === '/knowledge/fetch' && g.query.id)?.query).toEqual({ id: '51' });
+  await page.locator('.drawer label:has-text("标题") input').fill('Windows 使用教程');
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect.poll(() => captured.find((c) => c.path === '/knowledge/save')?.body).toEqual({ id: 51, title: 'Windows 使用教程', category: '使用教程', language: 'zh-CN', body: '# 第一步\n下载客户端', show: true });
+  expect(errors).toEqual([]);
+});
+
+test('优惠券：金额按分提交、启用开关走 coupon/update', async ({ page }) => {
+  const errors = collectErrors(page);
+  const captured = await mockApi(page);
+  await login(page);
+  await page.goto('/assets/admin-next/#/coupons');
+  await expect(page.getByText('新年券', { exact: true })).toBeVisible();
+  await page.locator('label.switch').filter({ has: page.getByRole('switch', { name: '新年券 启用' }) }).click();
+  await expect.poll(() => captured.find((c) => c.path === '/coupon/update')?.body).toEqual({ id: 61, show: false });
+  await expect(page.getByText('已停用')).toBeVisible();
+  await page.getByRole('button', { name: '添加优惠券' }).click();
+  await page.locator('.drawer label:has-text("优惠券名称") input').fill('立减 5 元');
+  await page.locator('.drawer label:has-text("优惠金额") input').fill('5.5');
+  await page.locator('.drawer label:has-text("最大使用次数") input').fill('50');
+  await page.locator('.drawer .check-item', { hasText: '标准套餐' }).click();
+  await page.locator('.drawer .check-item').filter({ hasText: /^年付$/ }).click();
+  await page.getByRole('button', { name: '创建', exact: true }).click();
+  await expect.poll(() => captured.find((c) => c.path === '/coupon/generate')?.body).toMatchObject({
+    name: '立减 5 元', type: 1, value: 550, limit_use: 50, limit_use_with_user: null, limit_plan_ids: [1], limit_period: ['yearly'], code: null,
+  });
+  expect(errors).toEqual([]);
+});
+
+test('礼品卡：模板奖励按分和字节提交、生成兑换码', async ({ page }) => {
+  const errors = collectErrors(page);
+  const captured = await mockApi(page);
+  await login(page);
+  await page.goto('/assets/admin-next/#/gift-cards');
+  await page.getByText('新人礼包', { exact: true }).click();
+  await expect(page.locator('.drawer label:has-text("奖励余额") input')).toHaveValue('10');
+  await expect(page.locator('.drawer label:has-text("奖励流量") input')).toHaveValue('10');
+  await page.locator('.drawer label:has-text("增加设备数") input').fill('1');
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect.poll(() => captured.find((c) => c.path === '/gift-card/update-template')?.body).toMatchObject({
+    id: 71, name: '新人礼包', type: 1, status: true, rewards: { balance: 1000, transfer_enable: 10 * 1024 ** 3, device_limit: 1, random_rewards: [] },
+    conditions: { new_user_only: false, paid_user_only: false, require_invite: false }, limits: {}, special_config: {},
+  });
+  await page.getByRole('button', { name: '生成兑换码' }).first().click();
+  await page.locator('.modal label:has-text("生成数量") input').fill('5');
+  await page.locator('.modal').getByRole('button', { name: '生成', exact: true }).click();
+  await expect.poll(() => captured.find((c) => c.path === '/gift-card/generate-codes')?.body).toEqual({ template_id: 71, count: 5, prefix: 'GC', max_usage: 1 });
+  await expect(page.getByText('GCABC123')).toBeVisible();
+  expect(captured.filter((c) => c.path === '/gift-card/codes').pop()?.body).toEqual({ page: 1, per_page: 20, batch_id: 'batch-2' });
+  expect(errors).toEqual([]);
+});
+
+test('邀请奖励与流量重置记录：发放、规则保存、作废、筛选参数', async ({ page }) => {
+  const errors = collectErrors(page);
+  const captured = await mockApi(page);
+  await login(page);
+  await page.goto('/assets/admin-next/#/invite-rewards');
+  await expect(page.getByText('alice@example.com', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '手动发放' }).click();
+  await page.locator('.modal label:has-text("用户邮箱") input').fill('bob@example.com');
+  await page.locator('.modal').getByRole('radio', { name: '流量加油包' }).click();
+  await page.locator('.modal label:has-text("加油包额度") input').fill('20');
+  await page.getByRole('button', { name: '确认发放' }).click();
+  await expect.poll(() => captured.find((c) => c.path === '/invite-reward/grant')?.body).toEqual({ user_email: 'bob@example.com', type: 'topup', amount_gb: 20 });
+  await page.getByRole('button', { name: '作废', exact: true }).click();
+  await page.locator('.modal').getByRole('button', { name: '作废', exact: true }).click();
+  await expect.poll(() => captured.find((c) => c.path === '/invite-reward/void')?.body).toEqual({ id: 101 });
+  await page.getByRole('button', { name: '奖励规则' }).click();
+  await page.locator('.drawer label:has-text("奖励有效期") input').fill('45');
+  await page.locator('.drawer .check-item', { hasText: '标准套餐' }).click();
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect.poll(() => captured.find((c) => c.path === '/invite-reward/config')?.body).toEqual({
+    max_hold: 3, valid_days: 45, monthly_reset_limit: 2, topup_rate_percent: 20, topup_cap_gb: 100, min_paid_amount_yuan: 10, trial_plan_id: 0, fixed_credential_excluded_plan_ids: [1],
+  });
+
+  await page.goto('/assets/admin-next/#/traffic-reset-logs');
+  await expect(page.getByText('用户反馈', { exact: true })).toBeVisible();
+  await page.getByRole('combobox', { name: '触发方式' }).selectOption('cron');
+  await expect.poll(() => captured.gets.filter((g) => g.path === '/traffic-reset/logs').pop()?.query).toEqual({ trigger_source: 'cron', page: '1', per_page: '20' });
   expect(errors).toEqual([]);
 });

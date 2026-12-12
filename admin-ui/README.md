@@ -35,6 +35,10 @@ npm run test:e2e       # Playwright 冒烟测试（接口桩，不需要后端�
 - 套餐：`transfer_enable` 单位是 GB，价格单位是元，键用新版周期名（monthly、quarterly…），空价格提交 null
 - 节点：`server/manage/batchUpdate` 只要带了 `machine_id` 键就会改绑定，批量显示/启用时不要带它
 - 节点表单（`src/pages/servers/nodeForm/`）：新建时 protocol_settings 取旧后台各协议的默认值；编辑时从节点现有配置出发，只改动过的项，其余原样带回。没有父节点时 parent_id 提交 null（旧后台提交 "0"，会让 check:server 漏掉这些节点）
+- 优惠券：按金额时 `value` 单位是分，按比例时是百分比整数；`coupon/update` 成功时响应体为空（请求时带 `allowEmpty`）；单张创建不设置 `show`，数据库默认停用
+- 礼品卡模板：奖励里余额是分、流量是字节；编辑时从原有 rewards/conditions/limits/special_config 出发，只改表单管理的键；`gift-card/codes` 返回的是原始模型，模板名取 `template.name`
+- 流量重置记录、邀请奖励的列表接口是 GET，分页信息在 `pagination` 里；`reset_time` 是 ISO 时间字符串
+- 公告/知识库正文是 Markdown，预览里原始 HTML 一律转义（`src/components/Markdown.tsx`）
 
 ## 界面风格
 
