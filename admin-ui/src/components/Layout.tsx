@@ -66,7 +66,7 @@ export function Layout({ children }: { children: ReactNode }) {
               <div className="nav-group-label">{g.label}</div>
               {g.items.map((it) =>
                 it.to ? (
-                  <NavLink key={it.label} to={it.to} end={it.to === '/'} onClick={() => setMobileOpen(false)} className={({ isActive }) => classNames('nav-item', isActive && 'is-active')}>
+                  <NavLink key={it.label} to={it.to} end={it.to === '/'} onClick={() => setMobileOpen(false)} className={({ isActive }) => classNames('nav-item', (it.isActive ? it.isActive(location.pathname) : isActive) && 'is-active')}>
                     {it.icon}
                     <span>{it.label}</span>
                   </NavLink>

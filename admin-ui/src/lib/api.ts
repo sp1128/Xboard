@@ -117,17 +117,18 @@ export function apiUrl(path: string, raw = false): string {
 }
 
 async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown, opts: RequestOptions = {}): Promise<T> {
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    'Content-Language': 'zh-CN',
-  };
+  const isForm = body instanceof FormData;
+  const headers: Record<string, string> = { 'Content-Language': 'zh-CN' };
+  // 上传文件时让浏览器自己带 multipart 边界
+  if (!isForm) headers['Content-Type'] = 'application/json';
+  else headers.Accept = 'application/json'; // 校验失败时让 Laravel 返回 JSON 而不是重定向
   const token = getToken();
   if (token) headers.Authorization = token;
 
   const res = await fetch(apiUrl(path, opts.raw) + buildQuery(opts.params), {
     method,
     headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
     signal: opts.signal,
   });
 
@@ -163,6 +164,12 @@ async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown, 
 export const api = {
   get: <T = any>(path: string, opts?: RequestOptions) => request<T>('GET', path, undefined, opts),
   post: <T = any>(path: string, body?: unknown, opts?: RequestOptions) => request<T>('POST', path, body ?? {}, opts),
+  /** 上传单个文件（主题包、插件包），字段名与旧后台一致为 file */
+  upload: <T = any>(path: string, file: File, opts?: RequestOptions) => {
+    const form = new FormData();
+    form.append('file', file);
+    return request<T>('POST', path, form, opts);
+  },
 };
 
 /** 分页接口的返回：{ data: [...], total } */

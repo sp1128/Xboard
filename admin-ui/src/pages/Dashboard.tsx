@@ -1,15 +1,14 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Activity, ChevronRight, CircleDollarSign, Coins, Cpu, HardDrive, MessageSquare, RefreshCw, Timer, TrendingDown, TrendingUp, TriangleAlert, UserPlus, Wallet, Wifi, Zap,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAsync } from '../lib/hooks';
 import { useAuth } from '../lib/auth';
-import { formatBytes, formatCents } from '../lib/format';
+import { formatBytes, formatCents, formatMinutes } from '../lib/format';
 import { Badge, Button, Card, Empty, Segmented, Spinner } from '../components/ui';
 import { LineChart, Sparkline } from '../components/LineChart';
-import { legacyUrl } from '../nav';
 
 interface Traffic { upload: number; download: number; total: number }
 interface Stats {
@@ -182,11 +181,11 @@ function QueueStatus() {
           </div>
           <div className="queue-grid">
             <div><Zap size={15} /><span>每分钟处理</span><b>{q.jobsPerMinute ?? 0}</b></div>
-            <div><Timer size={15} /><span>近期任务（{q.periods?.recentJobs ?? '-'} 小时）</span><b>{q.recentJobs ?? 0}</b></div>
-            <div className={q.failedJobs > 0 ? 'is-danger' : undefined}><TriangleAlert size={15} /><span>失败任务（{q.periods?.failedJobs ?? '-'} 小时）</span><b>{q.failedJobs ?? 0}</b></div>
+            <div><Timer size={15} /><span>近期任务（{formatMinutes(q.periods?.recentJobs)}）</span><b>{q.recentJobs ?? 0}</b></div>
+            <div className={q.failedJobs > 0 ? 'is-danger' : undefined}><TriangleAlert size={15} /><span>失败任务（{formatMinutes(q.periods?.failedJobs)}）</span><b>{q.failedJobs ?? 0}</b></div>
             <div><Cpu size={15} /><span>进程数</span><b>{q.processes ?? 0}</b></div>
           </div>
-          {q.failedJobs > 0 && <a href={legacyUrl('/')} className="small" style={{ display: 'inline-block', marginTop: 10 }}>在旧版仪表盘查看失败详情 →</a>}
+          {q.failedJobs > 0 && <Link to="/system?tab=failed" className="small" style={{ display: 'inline-block', marginTop: 10 }}>查看失败任务详情 →</Link>}
         </>
       )}
     </Card>

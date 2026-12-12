@@ -22,6 +22,12 @@ const CouponsPage = lazy(() => import('./pages/finance/CouponsPage'));
 const GiftCardsPage = lazy(() => import('./pages/finance/giftCards/GiftCardsPage'));
 const TrafficResetPage = lazy(() => import('./pages/users/TrafficResetPage'));
 const InviteRewardsPage = lazy(() => import('./pages/users/InviteRewardsPage'));
+const SettingsPage = lazy(() => import('./pages/settings/SettingsPage'));
+const PaymentsPage = lazy(() => import('./pages/system/PaymentsPage'));
+const ThemesPage = lazy(() => import('./pages/system/ThemesPage'));
+const PluginsPage = lazy(() => import('./pages/system/PluginsPage'));
+const MailTemplatesPage = lazy(() => import('./pages/system/MailTemplatesPage'));
+const SystemPage = lazy(() => import('./pages/system/SystemPage'));
 
 function Protected() {
   const { token } = useAuth();
@@ -55,6 +61,13 @@ const router = createHashRouter([
       { path: '/gift-cards', element: <GiftCardsPage /> },
       { path: '/traffic-reset-logs', element: <TrafficResetPage /> },
       { path: '/invite-rewards', element: <InviteRewardsPage /> },
+      { path: '/settings', element: <Navigate to="/settings/site" replace /> },
+      { path: '/settings/:section', element: <SettingsPage /> },
+      { path: '/payments', element: <PaymentsPage /> },
+      { path: '/themes', element: <ThemesPage /> },
+      { path: '/plugins', element: <PluginsPage /> },
+      { path: '/mail-templates', element: <MailTemplatesPage /> },
+      { path: '/system', element: <SystemPage /> },
       { path: '/sign-in', element: <Navigate to="/" replace /> },
       { path: '*', element: <Empty title="页面不存在" description="请从左侧菜单进入" /> },
     ],

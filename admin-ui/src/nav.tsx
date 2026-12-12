@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import {
-  BookOpen, Boxes, CreditCard, FileText, Gift, LayoutDashboard, Megaphone, Network, Palette, Plug, Receipt,
+  Activity, BookOpen, Boxes, CreditCard, FileText, Gift, LayoutDashboard, Megaphone, Network, Palette, Plug, Receipt,
   Route, Server, Settings, Shield, Tags, Ticket, Users, Waypoints, RotateCcw, Award,
 } from 'lucide-react';
 import { getSettings } from './lib/api';
@@ -14,6 +14,8 @@ export interface NavItem {
   legacy?: string;
   /** 独立页面（如邀请奖励管理） */
   href?: string;
+  /** 自定义高亮规则（默认按路由前缀） */
+  isActive?: (pathname: string) => boolean;
 }
 
 export interface NavGroup {
@@ -63,12 +65,13 @@ export function buildNav(): NavGroup[] {
     {
       label: '系统',
       items: [
-        { label: '系统配置', icon: <Settings size={18} />, legacy: '/config/system' },
-        { label: '支付配置', icon: <CreditCard size={18} />, legacy: '/config/payment' },
-        { label: '主题配置', icon: <Palette size={18} />, legacy: '/config/theme' },
-        { label: '插件管理', icon: <Plug size={18} />, legacy: '/config/plugin' },
-        { label: '邮件模板', icon: <FileText size={18} />, legacy: '/config/system/email' },
-        { label: '订阅模板', icon: <Waypoints size={18} />, legacy: '/config/system/subscribe-template' },
+        { label: '系统配置', icon: <Settings size={18} />, to: '/settings', isActive: (p) => p.startsWith('/settings') && p !== '/settings/subscribe_template' },
+        { label: '支付配置', icon: <CreditCard size={18} />, to: '/payments' },
+        { label: '主题配置', icon: <Palette size={18} />, to: '/themes' },
+        { label: '插件管理', icon: <Plug size={18} />, to: '/plugins' },
+        { label: '邮件模板', icon: <FileText size={18} />, to: '/mail-templates' },
+        { label: '订阅模板', icon: <Waypoints size={18} />, to: '/settings/subscribe_template' },
+        { label: '系统状态', icon: <Activity size={18} />, to: '/system' },
       ],
     },
   ];

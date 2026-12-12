@@ -39,6 +39,10 @@ npm run test:e2e       # Playwright 冒烟测试（接口桩，不需要后端�
 - 礼品卡模板：奖励里余额是分、流量是字节；编辑时从原有 rewards/conditions/limits/special_config 出发，只改表单管理的键；`gift-card/codes` 返回的是原始模型，模板名取 `template.name`
 - 流量重置记录、邀请奖励的列表接口是 GET，分页信息在 `pagination` 里；`reset_time` 是 ISO 时间字符串
 - 公告/知识库正文是 Markdown，预览里原始 HTML 一律转义（`src/components/Markdown.tsx`）
+- 系统配置（`src/pages/settings/`）：字段定义在 `schema.ts`，每个分组单独保存，只提交改动过的键；密钥类字段接口返回 16 个星号的掩码，原样发回或留空都表示不修改。`force_https`、`stop_register` 是 0/1 数字，提交时保持数字
+- 订阅模板没有内置兜底：模板为空时该客户端的订阅会生成失败
+- 支付方式：固定手续费库里是分，界面用元；接口配置和插件配置用 `src/components/DynamicFields.tsx` 按后端声明渲染
+- 主题、插件上传走 `api.upload`（multipart，字段名 `file`）；切换前端主题就是保存 `frontend_theme`
 
 ## 界面风格
 
