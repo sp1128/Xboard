@@ -34,7 +34,7 @@ npm run test:e2e       # Playwright 冒烟测试（接口桩，不需要后端�
 - 列表筛选格式：`{ id, value }`，value 为 `"eq:1"` 这类「运算符:值」、数组（in）或普通字符串（模糊匹配）
 - 套餐：`transfer_enable` 单位是 GB，价格单位是元，键用新版周期名（monthly、quarterly…），空价格提交 null
 - 节点：`server/manage/batchUpdate` 只要带了 `machine_id` 键就会改绑定，批量显示/启用时不要带它
-- 节点的新增和编辑（11 种协议各自的配置项）暂时跳旧后台，之后单独迁移
+- 节点表单（`src/pages/servers/nodeForm/`）：新建时 protocol_settings 取旧后台各协议的默认值；编辑时从节点现有配置出发，只改动过的项，其余原样带回。没有父节点时 parent_id 提交 null（旧后台提交 "0"，会让 check:server 漏掉这些节点）
 
 ## 界面风格
 
