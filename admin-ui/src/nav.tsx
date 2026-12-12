@@ -24,7 +24,7 @@ export interface NavGroup {
 }
 
 export function legacyUrl(hash: string): string {
-  return `/${getSettings().secure_path}#${hash}`;
+  return `/${getSettings().secure_path}/legacy#${hash}`;
 }
 
 export function buildNav(): NavGroup[] {

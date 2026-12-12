@@ -81,6 +81,9 @@
 
 <body>
   <div id="root"></div>
+  {{-- 旧版后台现在是备用入口：右下角放一个回到新版的按钮（旧版本身是预编译产物，不改它） --}}
+  <a href="/{{ $secure_path }}" title="返回新版后台"
+    style="position:fixed;right:16px;bottom:16px;z-index:2147483000;padding:8px 14px;border-radius:999px;background:#4f46e5;color:#fff;font:500 13px/1.4 system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;text-decoration:none;box-shadow:0 6px 18px rgba(79,70,229,.35)">返回新版后台</a>
 </body>
 
 </html>

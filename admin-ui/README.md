@@ -2,7 +2,7 @@
 
 用来逐步替换 `public/assets/admin`（上游预编译、没有源码的旧后台）。技术栈：Vite + React + TypeScript，纯 CSS，无 UI 组件库。
 
-- 访问地址：`/{后台路径}/next`，入口模板 `resources/views/admin-next.blade.php`
+- 访问地址：`/{后台路径}`，入口模板 `resources/views/admin-next.blade.php`；旧版后台保留在 `/{后台路径}/legacy`，过渡期的 `/{后台路径}/next` 会跳转到新地址
 - 登录态与旧后台共用（localStorage `XBOARD_ACCESS_TOKEN`），两边可以来回切换
 - 还没迁移的页面在侧边栏标「旧版」，点击会打开旧后台对应页面
 - 只调用现有的 `/api/v2/{后台路径}/...` 接口，请求参数与旧后台保持一致
