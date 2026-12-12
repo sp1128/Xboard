@@ -720,3 +720,13 @@ test('系统状态：运行状态、失败任务、操作日志 @mobile', async 
   await expect.poll(() => captured.gets.filter((g) => g.path === '/system/getAuditLog').pop()?.query).toEqual({ current: '1', page_size: '20', action: 'payment.save' });
   expect(errors).toEqual([]);
 });
+
+test('旧版后台的页面地址会跳到新版对应页面', async ({ page }) => {
+  await mockApi(page);
+  await login(page);
+  await page.goto('/assets/admin-next/#/config/system/email');
+  await expect(page).toHaveURL(/#\/settings\/email$/);
+  await expect(page.getByRole('heading', { name: '系统配置' })).toBeVisible();
+  await page.goto('/assets/admin-next/#/user/manage');
+  await expect(page).toHaveURL(/#\/users$/);
+});

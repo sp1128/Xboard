@@ -41,6 +41,34 @@ function Protected() {
   );
 }
 
+// 旧版后台的页面地址（书签、旧链接 /{后台路径}#/user/manage 等）跳到新版对应页面
+const LEGACY_PATHS: Record<string, string> = {
+  '/user/manage': '/users',
+  '/user/ticket': '/tickets',
+  '/finance/order': '/orders',
+  '/finance/plan': '/plans',
+  '/finance/coupon': '/coupons',
+  '/finance/gift-card': '/gift-cards',
+  '/server/manage': '/nodes',
+  '/server/machine': '/machines',
+  '/server/group': '/server-groups',
+  '/server/route': '/routes',
+  '/config/notice': '/notices',
+  '/config/knowledge': '/knowledge',
+  '/config/payment': '/payments',
+  '/config/plugin': '/plugins',
+  '/config/theme': '/themes',
+  '/config/system': '/settings/site',
+  '/config/system/safe': '/settings/safe',
+  '/config/system/subscribe': '/settings/subscribe',
+  '/config/system/invite': '/settings/invite',
+  '/config/system/server': '/settings/server',
+  '/config/system/email': '/settings/email',
+  '/config/system/telegram': '/settings/telegram',
+  '/config/system/app': '/settings/app',
+  '/config/system/subscribe-template': '/settings/subscribe_template',
+};
+
 // 用哈希路由：Laravel 只需要为 /{secure_path} 一个地址返回页面
 const router = createHashRouter([
   {
@@ -69,6 +97,7 @@ const router = createHashRouter([
       { path: '/mail-templates', element: <MailTemplatesPage /> },
       { path: '/system', element: <SystemPage /> },
       { path: '/sign-in', element: <Navigate to="/" replace /> },
+      ...Object.entries(LEGACY_PATHS).map(([from, to]) => ({ path: from, element: <Navigate to={to} replace /> })),
       { path: '*', element: <Empty title="页面不存在" description="请从左侧菜单进入" /> },
     ],
   },
