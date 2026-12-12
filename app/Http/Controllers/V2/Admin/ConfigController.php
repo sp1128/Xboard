@@ -23,7 +23,7 @@ class ConfigController extends Controller
     /**
      * 密钥类字段：fetch 不返回明文，save 收到掩码/空值时不覆盖。
      */
-    private const SENSITIVE_KEYS = [
+    public const SENSITIVE_KEYS = [
         'email_password',
         'telegram_bot_token',
         'server_token',
