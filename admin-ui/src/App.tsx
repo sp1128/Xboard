@@ -41,7 +41,7 @@ function Protected() {
   );
 }
 
-// 用哈希路由：Laravel 只需要为 /{secure_path}/next 一个地址返回页面
+// 用哈希路由：Laravel 只需要为 /{secure_path} 一个地址返回页面
 const router = createHashRouter([
   {
     element: <Protected />,

@@ -82,8 +82,20 @@ Route::get('/', function (Request $request) {
     }
 });
 
+// 后台入口：/{secure_path} 是新版后台；旧版后台保留在 /{secure_path}/legacy 作为备用，两者共用登录态
+$adminSecurePath = admin_setting('secure_path', admin_setting('frontend_admin_path', hash('crc32b', config('app.key'))));
+
+Route::get('/' . $adminSecurePath, function () use ($adminSecurePath) {
+    return view('admin-next', [
+        'title' => admin_setting('app_name', 'XBoard'),
+        'version' => app(UpdateService::class)->getCurrentVersion(),
+        'logo' => admin_setting('logo'),
+        'secure_path' => $adminSecurePath,
+    ]);
+});
+
 //TODO:: 兼容
-Route::get('/' . admin_setting('secure_path', admin_setting('frontend_admin_path', hash('crc32b', config('app.key')))), function () {
+Route::get('/' . $adminSecurePath . '/legacy', function () use ($adminSecurePath) {
     return view('admin', [
         'title' => admin_setting('app_name', 'XBoard'),
         'theme_sidebar' => admin_setting('frontend_theme_sidebar', 'light'),
@@ -92,25 +104,18 @@ Route::get('/' . admin_setting('secure_path', admin_setting('frontend_admin_path
         'background_url' => admin_setting('frontend_background_url'),
         'version' => app(UpdateService::class)->getCurrentVersion(),
         'logo' => admin_setting('logo'),
-        'secure_path' => admin_setting('secure_path', admin_setting('frontend_admin_path', hash('crc32b', config('app.key'))))
+        'secure_path' => $adminSecurePath,
     ]);
 });
 
-// 新版后台（逐模块替换旧后台，未迁移的页面会跳回旧后台；两者共用登录态）
-Route::get('/' . admin_setting('secure_path', admin_setting('frontend_admin_path', hash('crc32b', config('app.key')))) . '/next', function () {
-    return view('admin-next', [
-        'title' => admin_setting('app_name', 'XBoard'),
-        'version' => app(UpdateService::class)->getCurrentVersion(),
-        'logo' => admin_setting('logo'),
-        'secure_path' => admin_setting('secure_path', admin_setting('frontend_admin_path', hash('crc32b', config('app.key'))))
-    ]);
-});
+// 过渡期的新版后台地址 /{secure_path}/next，保留为跳转，旧书签继续可用（浏览器会带上 # 后面的页面路径）
+Route::redirect('/' . $adminSecurePath . '/next', '/' . $adminSecurePath, 302);
 
 // 邀请奖励管理页（独立 Blade 页，后台登录态经 localStorage 的 admin token 调管理接口；无 token 时提示先登录后台）
-Route::get('/' . admin_setting('secure_path', admin_setting('frontend_admin_path', hash('crc32b', config('app.key')))) . '/invite-rewards', function () {
+Route::get('/' . $adminSecurePath . '/invite-rewards', function () use ($adminSecurePath) {
     return view('admin.invite-rewards', [
         'title' => admin_setting('app_name', 'XBoard'),
-        'secure_path' => admin_setting('secure_path', admin_setting('frontend_admin_path', hash('crc32b', config('app.key'))))
+        'secure_path' => $adminSecurePath,
     ]);
 });
 
