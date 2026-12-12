@@ -3,12 +3,11 @@
 namespace App\Http\Middleware;
 
 use App\Models\AdminAuditLog;
+use App\Support\AuditLogRedactor;
 use Closure;
 
 class RequestLog
 {
-    private const SENSITIVE_KEYS = ['password', 'token', 'secret', 'key', 'api_key'];
-
     public function handle($request, Closure $next)
     {
         if ($request->method() !== 'POST') {
@@ -24,7 +23,8 @@ class RequestLog
             }
 
             $action = $this->resolveAction($request->path());
-            $data = collect($request->all())->except(self::SENSITIVE_KEYS)->toArray();
+            // 递归脱敏：系统配置、支付方式、插件配置里的密钥都在请求体里，不能明文落库
+            $data = AuditLogRedactor::redact($request->all());
 
             AdminAuditLog::insert([
                 'admin_id' => $admin->id,
