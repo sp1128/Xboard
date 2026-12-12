@@ -26,7 +26,6 @@ export function legacyUrl(hash: string): string {
 }
 
 export function buildNav(): NavGroup[] {
-  const sp = getSettings().secure_path;
   return [
     {
       label: '概览',
@@ -37,11 +36,11 @@ export function buildNav(): NavGroup[] {
       items: [
         { label: '用户管理', icon: <Users size={18} />, to: '/users' },
         { label: '订单管理', icon: <Receipt size={18} />, to: '/orders' },
-        { label: '工单管理', icon: <Ticket size={18} />, legacy: '/user/ticket' },
-        { label: '优惠券', icon: <Tags size={18} />, legacy: '/finance/coupon' },
-        { label: '礼品卡', icon: <Gift size={18} />, legacy: '/finance/gift-card' },
-        { label: '邀请奖励', icon: <Award size={18} />, href: `/${sp}/invite-rewards` },
-        { label: '流量重置记录', icon: <RotateCcw size={18} />, legacy: '/user/traffic-reset-logs' },
+        { label: '工单管理', icon: <Ticket size={18} />, to: '/tickets' },
+        { label: '优惠券', icon: <Tags size={18} />, to: '/coupons' },
+        { label: '礼品卡', icon: <Gift size={18} />, to: '/gift-cards' },
+        { label: '邀请奖励', icon: <Award size={18} />, to: '/invite-rewards' },
+        { label: '流量重置记录', icon: <RotateCcw size={18} />, to: '/traffic-reset-logs' },
       ],
     },
     {
@@ -57,8 +56,8 @@ export function buildNav(): NavGroup[] {
     {
       label: '内容',
       items: [
-        { label: '公告管理', icon: <Megaphone size={18} />, legacy: '/config/notice' },
-        { label: '知识库', icon: <BookOpen size={18} />, legacy: '/config/knowledge' },
+        { label: '公告管理', icon: <Megaphone size={18} />, to: '/notices' },
+        { label: '知识库', icon: <BookOpen size={18} />, to: '/knowledge' },
       ],
     },
     {

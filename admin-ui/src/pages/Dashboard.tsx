@@ -128,7 +128,7 @@ function TodoCard({ s }: { s: Stats }) {
   return (
     <Card title="待办与流量" className="todo-card">
       <div className="todo-list">
-        <button type="button" className={`todo-item ${s.ticketPendingTotal > 0 ? 'is-alert' : ''}`} onClick={() => (window.location.href = legacyUrl('/user/ticket'))}>
+        <button type="button" className={`todo-item ${s.ticketPendingTotal > 0 ? 'is-alert' : ''}`} onClick={() => navigate('/tickets?view=open')}>
           <span className="todo-icon tone-1"><MessageSquare size={17} /></span>
           <span className="grow">
             <span className="todo-title">待处理工单</span>

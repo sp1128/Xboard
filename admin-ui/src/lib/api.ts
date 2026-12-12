@@ -95,6 +95,8 @@ export interface RequestOptions {
   params?: Record<string, unknown>;
   /** 期望拿到文件下载（CSV 导出） */
   blob?: boolean;
+  /** 成功时允许空响应体（如 coupon/update 成功时不返回内容） */
+  allowEmpty?: boolean;
   signal?: AbortSignal;
 }
 
@@ -149,6 +151,7 @@ async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown, 
     const msg = firstValidationError(json) || json?.message || STATUS_MESSAGES[res.status] || `请求失败（${res.status}）`;
     throw new ApiError(msg, res.status, json);
   }
+  if (json === null && opts.allowEmpty) return {} as T;
   if (json === null) throw new ApiError('服务器返回了无法解析的内容', res.status, null);
   // ApiResponse::fail 的部分错误码（如 200002）会以 HTTP 200 返回，靠 status 字段区分
   if (json && json.status === 'fail') {

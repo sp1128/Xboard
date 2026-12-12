@@ -222,3 +222,209 @@ export interface Filter {
   id: string;
   value: string | number | Array<string | number>;
 }
+
+// ---------- 第三档：工单、公告、知识库、优惠券、礼品卡、流量重置、邀请奖励 ----------
+
+export interface TicketMessage {
+  id: number;
+  ticket_id: number;
+  user_id: number;
+  message: string;
+  is_from_admin: boolean;
+  is_from_user: boolean;
+  created_at: number;
+}
+
+export interface Ticket {
+  id: number;
+  user_id: number;
+  subject: string;
+  /** 0 低 1 中 2 高（库里可能是字符串） */
+  level: number | string | null;
+  /** 0 处理中 1 已关闭 */
+  status: number;
+  /** 0 待回复 1 已回复 */
+  reply_status: number | null;
+  user?: User | null;
+  messages?: TicketMessage[];
+  created_at: number;
+  updated_at: number;
+}
+
+export const TICKET_LEVEL: Record<number, { label: string; tone: 'neutral' | 'warning' | 'danger' }> = {
+  0: { label: '低', tone: 'neutral' },
+  1: { label: '中', tone: 'warning' },
+  2: { label: '高', tone: 'danger' },
+};
+
+export interface Notice {
+  id: number;
+  title: string;
+  content: string;
+  img_url: string | null;
+  tags: string[] | null;
+  show: boolean;
+  sort: number | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface Knowledge {
+  id: number;
+  title: string;
+  category: string;
+  language?: string;
+  body?: string;
+  show: boolean;
+  sort?: number | null;
+  updated_at: number;
+}
+
+export const KNOWLEDGE_LANGUAGES: Array<{ value: string; label: string }> = [
+  { value: 'zh-CN', label: '简体中文' },
+  { value: 'zh-TW', label: '繁體中文' },
+  { value: 'en-US', label: 'English' },
+  { value: 'ja-JP', label: '日本語' },
+  { value: 'ko-KR', label: '한국어' },
+  { value: 'vi-VN', label: 'Tiếng Việt' },
+  { value: 'ru-RU', label: 'Русский' },
+];
+
+export interface Coupon {
+  id: number;
+  code: string;
+  name: string;
+  /** 1 按金额（value 单位：分） 2 按比例（value 为折扣百分比） */
+  type: number;
+  value: number;
+  show: boolean;
+  limit_use: number | null;
+  limit_use_with_user: number | null;
+  limit_plan_ids: Array<number | string> | null;
+  limit_period: string[] | null;
+  started_at: number;
+  ended_at: number;
+  created_at: number;
+}
+
+export interface GiftCardRewards {
+  balance?: number; // 分
+  transfer_enable?: number; // 字节
+  expire_days?: number;
+  device_limit?: number;
+  reset_package?: boolean;
+  plan_id?: number;
+  plan_validity_days?: number;
+  random_rewards?: Array<{ weight: number; balance?: number; transfer_enable?: number; expire_days?: number; device_limit?: number }>;
+  [k: string]: unknown;
+}
+
+export interface GiftCardTemplate {
+  id: number;
+  name: string;
+  description: string | null;
+  type: number;
+  status: boolean;
+  conditions: Record<string, unknown> | unknown[] | null;
+  rewards: GiftCardRewards | unknown[] | null;
+  limits: Record<string, unknown> | unknown[] | null;
+  special_config: Record<string, unknown> | unknown[] | null;
+  icon: string | null;
+  background_image: string | null;
+  theme_color: string | null;
+  sort: number;
+  created_at: number;
+  updated_at: number;
+}
+
+export const GIFT_CARD_TYPES: Record<number, { label: string; tone: 'info' | 'accent' | 'warning' }> = {
+  1: { label: '通用礼品卡', tone: 'info' },
+  2: { label: '套餐礼品卡', tone: 'accent' },
+  3: { label: '盲盒礼品卡', tone: 'warning' },
+};
+
+export interface GiftCardCode {
+  id: number;
+  template_id: number;
+  template?: { id: number; name: string } | null;
+  code: string;
+  batch_id: string;
+  /** 0 未使用 1 已使用 2 已过期 3 已禁用 */
+  status: number;
+  user_id: number | null;
+  user?: { id: number; email: string } | null;
+  used_at: number | null;
+  expires_at: number | null;
+  usage_count: number;
+  max_usage: number;
+  created_at: number;
+}
+
+export const GIFT_CODE_STATUS: Record<number, { label: string; tone: 'success' | 'neutral' | 'warning' | 'danger' }> = {
+  0: { label: '未使用', tone: 'success' },
+  1: { label: '已使用', tone: 'neutral' },
+  2: { label: '已过期', tone: 'warning' },
+  3: { label: '已禁用', tone: 'danger' },
+};
+
+export interface GiftCardUsage {
+  id: number;
+  code: string;
+  template_name: string;
+  user_email: string;
+  invite_user_email: string | null;
+  rewards_given: GiftCardRewards | null;
+  invite_rewards: GiftCardRewards | null;
+  multiplier_applied: number | string | null;
+  created_at: number;
+}
+
+export interface TrafficResetLog {
+  id: number;
+  user_id: number;
+  user_email: string;
+  reset_type: string;
+  reset_type_name: string;
+  /** ISO 时间字符串 */
+  reset_time: string;
+  old_traffic: { upload: number; download: number; total: number; formatted: string };
+  new_traffic: { upload: number; download: number; total: number; formatted: string };
+  trigger_source: string;
+  trigger_source_name: string;
+  metadata: Record<string, unknown> | null;
+}
+
+export interface InviteRewardRow {
+  id: number;
+  user_id: number;
+  user_email: string;
+  invitee_email: string | null;
+  order_id: number | null;
+  type: 'reset' | 'topup';
+  type_name: string;
+  amount: number;
+  amount_gb: number;
+  /** 0 未使用 1 已使用 2 已过期/已作废 */
+  status: number;
+  status_name: string;
+  created_at: number;
+  expires_at: number;
+  used_at: number | null;
+}
+
+export interface InviteRewardConfig {
+  max_hold: number;
+  valid_days: number;
+  monthly_reset_limit: number;
+  topup_rate_percent: number;
+  topup_cap_gb: number;
+  min_paid_amount_yuan: number;
+  trial_plan_id: number;
+  fixed_credential_excluded_plan_ids: number[];
+}
+
+/** traffic-reset/logs、invite-reward/fetch 的分页格式 */
+export interface PagedWithMeta<T> {
+  data: T[];
+  pagination: { current_page: number; last_page: number; per_page: number; total: number };
+}

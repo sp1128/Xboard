@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { KeyRound, Loader2, Shuffle, Wand2 } from 'lucide-react';
 import { api } from '../../../lib/api';
-import { Button, Checkbox, Field, Input, Select, Switch, Textarea } from '../../../components/ui';
+import { Button, Field, Input, Select, Switch, Textarea } from '../../../components/ui';
 import { useFeedback } from '../../../components/feedback';
 import { FINGERPRINTS, generateRealityKeyPair, generateShortId, getPath, NETWORK_TEMPLATES, networkOptions, type Settings } from './protocols';
 
@@ -240,11 +240,4 @@ export function MultiplexBlock({ b }: { b: Bind }) {
 }
 
 /** 带文字的复选框（权限组、路由、ALPN 多选用） */
-export function CheckItem({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <label className={`check-item${checked ? ' is-checked' : ''}`}>
-      <Checkbox checked={checked} onChange={onChange} />
-      <span>{label}</span>
-    </label>
-  );
-}
+export { CheckItem } from '../../../components/ui';

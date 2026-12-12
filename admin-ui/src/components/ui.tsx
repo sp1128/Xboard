@@ -117,6 +117,16 @@ export function Checkbox({ checked, indeterminate, onChange, label, ...rest }: {
 }
 
 /** 分段选择（替代少量选项的下拉框） */
+/** 带文字的多选项（用于在一组选项里勾选多个） */
+export function CheckItem({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className={`check-item${checked ? ' is-checked' : ''}`}>
+      <Checkbox checked={checked} onChange={onChange} />
+      <span>{label}</span>
+    </label>
+  );
+}
+
 export function Segmented<T extends string | number>({ value, options, onChange, size }: { value: T; options: Array<{ value: T; label: ReactNode }>; onChange: (v: T) => void; size?: 'sm' }) {
   return (
     <div className={classNames('segmented', size === 'sm' && 'segmented-sm')} role="radiogroup">

@@ -15,6 +15,13 @@ const NodesPage = lazy(() => import('./pages/servers/NodesPage'));
 const MachinesPage = lazy(() => import('./pages/servers/MachinesPage'));
 const GroupsPage = lazy(() => import('./pages/servers/GroupsPage'));
 const RoutesPage = lazy(() => import('./pages/servers/RoutesPage'));
+const TicketsPage = lazy(() => import('./pages/tickets/TicketsPage'));
+const NoticesPage = lazy(() => import('./pages/content/NoticesPage'));
+const KnowledgePage = lazy(() => import('./pages/content/KnowledgePage'));
+const CouponsPage = lazy(() => import('./pages/finance/CouponsPage'));
+const GiftCardsPage = lazy(() => import('./pages/finance/giftCards/GiftCardsPage'));
+const TrafficResetPage = lazy(() => import('./pages/users/TrafficResetPage'));
+const InviteRewardsPage = lazy(() => import('./pages/users/InviteRewardsPage'));
 
 function Protected() {
   const { token } = useAuth();
@@ -41,6 +48,13 @@ const router = createHashRouter([
       { path: '/machines', element: <MachinesPage /> },
       { path: '/server-groups', element: <GroupsPage /> },
       { path: '/routes', element: <RoutesPage /> },
+      { path: '/tickets', element: <TicketsPage /> },
+      { path: '/notices', element: <NoticesPage /> },
+      { path: '/knowledge', element: <KnowledgePage /> },
+      { path: '/coupons', element: <CouponsPage /> },
+      { path: '/gift-cards', element: <GiftCardsPage /> },
+      { path: '/traffic-reset-logs', element: <TrafficResetPage /> },
+      { path: '/invite-rewards', element: <InviteRewardsPage /> },
       { path: '/sign-in', element: <Navigate to="/" replace /> },
       { path: '*', element: <Empty title="页面不存在" description="请从左侧菜单进入" /> },
     ],
