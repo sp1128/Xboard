@@ -32,6 +32,9 @@ npm run test:e2e       # Playwright 冒烟测试（接口桩，不需要后端�
 - 金额：订单接口里是「分」，用户接口里余额/佣金已经是「元」；流量字段都是字节
 - `user/update` 只提交改动过的字段，但始终带 `invite_user_email`（后端缺这个字段会清空邀请人）
 - 列表筛选格式：`{ id, value }`，value 为 `"eq:1"` 这类「运算符:值」、数组（in）或普通字符串（模糊匹配）
+- 套餐：`transfer_enable` 单位是 GB，价格单位是元，键用新版周期名（monthly、quarterly…），空价格提交 null
+- 节点：`server/manage/batchUpdate` 只要带了 `machine_id` 键就会改绑定，批量显示/启用时不要带它
+- 节点的新增和编辑（11 种协议各自的配置项）暂时跳旧后台，之后单独迁移
 
 ## 界面风格
 
