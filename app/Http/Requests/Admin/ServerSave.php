@@ -55,6 +55,7 @@ class ServerSave extends FormRequest
             'network' => 'required|string',
             'network_settings' => 'nullable|array',
             'rules' => 'nullable|array',
+            'fixed_uuid' => 'nullable|string',
         ],
         'trojan' => [
             'tls' => 'nullable|integer',
@@ -62,6 +63,7 @@ class ServerSave extends FormRequest
             'network_settings' => 'nullable|array',
             'server_name' => 'nullable|string',
             'allow_insecure' => 'nullable|boolean',
+            'fixed_uuid' => 'nullable|string',
         ],
         'hysteria' => [
             'version' => 'required|integer',
@@ -72,6 +74,7 @@ class ServerSave extends FormRequest
             'bandwidth.up' => 'nullable|integer',
             'bandwidth.down' => 'nullable|integer',
             'hop_interval' => 'integer|nullable',
+            'fixed_uuid' => 'nullable|string',
         ],
         'vless' => [
             'tls' => 'required|integer',
@@ -82,6 +85,7 @@ class ServerSave extends FormRequest
             'encryption.enabled' => 'nullable|boolean',
             'encryption.encryption' => 'nullable|string',
             'encryption.decryption' => 'nullable|string',
+            'fixed_uuid' => 'nullable|string',
         ],
         'socks' => [
             'tls' => 'nullable|integer',
@@ -97,6 +101,8 @@ class ServerSave extends FormRequest
             'congestion_control' => 'nullable|string',
             'alpn' => 'nullable|array',
             'udp_relay_mode' => 'nullable|string',
+            'fixed_uuid' => 'nullable|string',
+            'fixed_password' => 'nullable|string',
         ],
         'mieru' => [
             'transport' => 'required|string|in:TCP,UDP',
