@@ -5,6 +5,7 @@ import { Button, Checkbox, Field, Input, Select, Textarea } from '../../componen
 import { api } from '../../lib/api';
 import { useGroups } from '../../lib/catalog';
 import { RESET_METHODS, type Plan } from '../../lib/types';
+import { TagInput } from '../../components/TagInput';
 
 /** 价格周期：新版键（套餐 prices 里的键）、名称、月数、自动填充时的默认折扣（与旧后台一致） */
 export const PRICE_PERIODS: Array<{ key: string; label: string; months: number; discount: number }> = [
@@ -46,7 +47,6 @@ export function PlanForm({ plan, onClose, onSaved }: Props) {
   const [capacity, setCapacity] = useState(str(plan?.capacity_limit));
   const [reset, setReset] = useState(plan?.reset_traffic_method == null ? '' : String(plan.reset_traffic_method));
   const [tags, setTags] = useState<string[]>(plan?.tags ?? []);
-  const [tagInput, setTagInput] = useState('');
   const [content, setContent] = useState(plan?.content ?? '');
   const [prices, setPrices] = useState<Record<string, string>>(() =>
     Object.fromEntries(PRICE_PERIODS.map((p) => [p.key, str(plan?.prices?.[p.key])])),
@@ -54,12 +54,6 @@ export function PlanForm({ plan, onClose, onSaved }: Props) {
   const [forceUpdate, setForceUpdate] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-
-  const addTag = () => {
-    const t = tagInput.trim();
-    if (t && !tags.includes(t)) setTags([...tags, t]);
-    setTagInput('');
-  };
 
   const autoFill = () => {
     const base = Number(prices.monthly);
@@ -162,26 +156,7 @@ export function PlanForm({ plan, onClose, onSaved }: Props) {
           </Select>
         </Field>
         <Field label="标签" full hint="回车添加，会显示在用户端套餐卡片上">
-          <div className="tag-input">
-            {tags.map((t) => (
-              <span key={t} className="filter-pill">
-                {t}
-                <button type="button" aria-label={`删除标签 ${t}`} onClick={() => setTags(tags.filter((x) => x !== t))}>×</button>
-              </span>
-            ))}
-            <input
-              value={tagInput}
-              onChange={(e) => setTagInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ',') {
-                  e.preventDefault();
-                  addTag();
-                } else if (e.key === 'Backspace' && !tagInput && tags.length) setTags(tags.slice(0, -1));
-              }}
-              onBlur={addTag}
-              placeholder={tags.length ? '' : '例如：热门、推荐'}
-            />
-          </div>
+          <TagInput value={tags} onChange={setTags} placeholder="例如：热门、推荐" />
         </Field>
 
         <div className="form-section">额度与限制</div>

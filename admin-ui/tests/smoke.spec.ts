@@ -35,7 +35,9 @@ const plans = [
 const nodes = [
   { id: 11, type: 'vless', name: '香港 01', code: null, host: 'hk1.example.com', port: 443, server_port: 443, group_ids: ['1'], groups: [{ id: 1, name: '基础组' }],
     route_ids: [], parent_id: null, machine_id: 3, tags: ['IPLC'], rate: '1', show: 1, enabled: true, sort: 1, u: 1024 ** 3, d: 2 * 1024 ** 3, transfer_enable: null,
-    online: 6, is_online: 1, available_status: 2, last_check_at: NOW - 30, last_push_at: NOW - 30 },
+    online: 6, is_online: 1, available_status: 2, last_check_at: NOW - 30, last_push_at: NOW - 30,
+    rate_time_enable: false, rate_time_ranges: [], custom_outbounds: [], custom_routes: [], cert_config: null,
+    protocol_settings: { tls: 1, network: 'ws', network_settings: { path: '/ws' }, flow: '', fixed_uuid: 'fixed-uuid-1', tls_settings: { server_name: 'hk1.example.com', allow_insecure: false, ech: { enabled: false } } } },
   { id: 12, type: 'trojan', name: '日本 02', code: 'jp2', host: 'jp2.example.com', port: 8443, server_port: 8443, group_ids: ['1'], groups: [{ id: 1, name: '基础组' }],
     route_ids: [], parent_id: 11, machine_id: null, tags: [], rate: '1.5', show: 0, enabled: true, sort: 2, u: 0, d: 0, transfer_enable: 0,
     online: 0, is_online: 0, available_status: 0, last_check_at: null, last_push_at: null },
@@ -315,5 +317,51 @@ test('服务器、路由、权限组：保存请求格式', async ({ page }) => 
   await page.locator('.modal label:has-text("组名") input').fill('基础组 A');
   await page.locator('.modal').getByRole('button', { name: '保存' }).click();
   await expect.poll(() => captured.find((c) => c.path === '/server/group/save')?.body).toEqual({ id: 1, name: '基础组 A' });
+  expect(errors).toEqual([]);
+});
+
+test('节点表单：新建 Reality 节点、编辑时保留原有协议配置', async ({ page }) => {
+  const errors = collectErrors(page);
+  const captured = await mockApi(page);
+  await login(page);
+  await page.goto('/assets/admin-next/#/nodes');
+  await expect(page.getByText('hk1.example.com:443')).toBeVisible();
+
+  // 编辑：只改名称，其余字段和 protocol_settings 原样带回
+  await page.getByText('香港 01', { exact: true }).click();
+  await page.locator('.drawer label:has-text("节点名称") input').fill('香港 01 改');
+  await page.getByRole('button', { name: '保存' }).click();
+  await expect.poll(() => captured.find((c) => c.path === '/server/manage/save')?.body).toMatchObject({
+    id: 11, type: 'vless', name: '香港 01 改', host: 'hk1.example.com', port: '443', server_port: '443', rate: '1',
+    group_ids: ['1'], tags: ['IPLC'], parent_id: null, machine_id: 3, show: true, enabled: true, transfer_enable: 0,
+    protocol_settings: { tls: 1, network: 'ws', network_settings: { path: '/ws' }, fixed_uuid: 'fixed-uuid-1', tls_settings: { server_name: 'hk1.example.com' } },
+  });
+
+  // 新建：VLESS + Reality，传输配置写错 JSON 时不能提交
+  captured.length = 0;
+  await page.getByRole('button', { name: '添加节点' }).click();
+  await page.locator('.drawer label:has-text("节点名称") input').fill('新加坡 R');
+  await page.locator('.drawer label:has-text("节点地址") input').fill('sg.example.com');
+  await page.locator('.drawer label:has-text("连接端口") input').fill('443');
+  await page.locator('.drawer label:has-text("服务端口") input').fill('8443');
+  await page.locator('.drawer .check-item', { hasText: '基础组' }).click();
+  await page.getByRole('tab', { name: 'VLESS 配置' }).click();
+  await page.locator('.drawer label:has-text("安全性") select').selectOption('2');
+  await page.locator('.drawer label:has-text("伪装站点（dest）") input').fill('www.microsoft.com');
+  await page.locator('.drawer label:has-text("私钥") input').fill('priv');
+  await page.locator('.drawer label:has-text("公钥") input').fill('pub');
+  await page.locator('.drawer label:has-text("流控") select').selectOption('xtls-rprx-vision');
+  await page.getByRole('textbox', { name: '传输配置（network_settings）' }).fill('{bad');
+  await page.getByRole('button', { name: '添加', exact: true }).click();
+  await expect(page.locator('.overlay-foot .form-error')).toContainText('JSON');
+  expect(captured.find((c) => c.path === '/server/manage/save')).toBeUndefined();
+  await page.getByRole('textbox', { name: '传输配置（network_settings）' }).fill('');
+  await page.getByRole('button', { name: '添加', exact: true }).click();
+  await expect.poll(() => captured.find((c) => c.path === '/server/manage/save')?.body).toMatchObject({
+    type: 'vless', name: '新加坡 R', host: 'sg.example.com', port: '443', server_port: '8443', group_ids: ['1'], parent_id: null, machine_id: null,
+    show: false, enabled: true, rate: '1', transfer_enable: 0,
+    protocol_settings: { tls: 2, flow: 'xtls-rprx-vision', network: 'tcp', network_settings: {}, reality_settings: { server_name: 'www.microsoft.com', server_port: 443, private_key: 'priv', public_key: 'pub' } },
+  });
+  expect(captured.find((c) => c.path === '/server/manage/save')?.body).not.toHaveProperty('id');
   expect(errors).toEqual([]);
 });

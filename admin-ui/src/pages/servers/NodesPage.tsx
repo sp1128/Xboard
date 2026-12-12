@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
-  ArrowDown, ArrowUp, ArrowUpDown, Copy, ExternalLink, Eye, EyeOff, Network, Pencil, Plus, Power, PowerOff, RefreshCw,
+  ArrowDown, ArrowUp, ArrowUpDown, Copy, Eye, EyeOff, Network, Pencil, Plus, Power, PowerOff, RefreshCw,
   RotateCcw, Search, Server, Trash2, Users, X,
 } from 'lucide-react';
 import { api } from '../../lib/api';
@@ -8,7 +8,7 @@ import { useAsync } from '../../lib/hooks';
 import { formatBytes, percent } from '../../lib/format';
 import { useGroups } from '../../lib/catalog';
 import { NODE_TYPES, type Machine, type ServerNode } from '../../lib/types';
-import { legacyUrl } from '../../nav';
+import { NodeForm } from './nodeForm/NodeForm';
 import { DataTable, type Column } from '../../components/DataTable';
 import { Badge, Button, Card, Empty, Field, Input, Menu, PageHeader, Progress, Segmented, Select, Switch, type Tone } from '../../components/ui';
 import { Modal, useFeedback } from '../../components/feedback';
@@ -23,8 +23,6 @@ export function nodeType(type: string) {
   return NODE_TYPES.find((t) => t.value === type) ?? { value: type, label: type, color: '#888' };
 }
 
-/** 节点的新增和编辑先沿用旧后台（11 种协议的表单单独迁移） */
-const legacyNodes = () => legacyUrl('/server/manage');
 
 function TypeTag({ type }: { type: string }) {
   const t = nodeType(type);
@@ -120,6 +118,7 @@ export default function NodesPage() {
   const [selected, setSelected] = useState<Set<string | number>>(new Set());
   const [sorting, setSorting] = useState(false);
   const [binding, setBinding] = useState<number[] | null>(null);
+  const [editing, setEditing] = useState<ServerNode | 'new' | null>(null);
 
   const nodes = useMemo(() => data ?? [], [data]);
   const counts = useMemo(() => {
@@ -253,7 +252,7 @@ export default function NodesPage() {
       sticky: true,
       render: (n) => (
         <Menu items={[
-          { label: '编辑（旧版）', icon: <Pencil size={15} />, onClick: () => { window.location.href = legacyNodes(); } },
+          { label: '编辑', icon: <Pencil size={15} />, onClick: () => setEditing(n) },
           { label: '复制节点', icon: <Copy size={15} />, onClick: () => run('/server/manage/copy', { id: n.id }, '已复制，副本默认隐藏') },
           { label: '绑定到服务器', icon: <Server size={15} />, onClick: () => setBinding([n.id]) },
           { label: '重置流量', icon: <RotateCcw size={15} />, onClick: () => confirmRun(`重置「${n.name}」的流量？`, '节点的上下行统计清零，不影响用户流量。', '/server/manage/resetTraffic', { id: n.id }, '流量已重置', '重置') },
@@ -268,11 +267,11 @@ export default function NodesPage() {
     <>
       <PageHeader
         title="节点管理"
-        description="查看节点状态、控制显示与启用，批量操作。新增和编辑节点暂时在旧版后台进行。"
+        description="查看节点状态、控制显示与启用，批量操作。点一行可编辑。"
         actions={<>
           <Button icon={<RefreshCw size={16} />} onClick={reload}>刷新</Button>
           <Button icon={<ArrowUpDown size={16} />} onClick={() => setSorting(true)} disabled={!nodes.length || sorting}>调整顺序</Button>
-          <a className="btn btn-primary" href={legacyNodes()}><Plus size={16} />添加节点<ExternalLink size={13} /></a>
+          <Button variant="primary" icon={<Plus size={16} />} onClick={() => setEditing('new')}>添加节点</Button>
         </>}
       />
       <div className="kpi-strip">
@@ -328,10 +327,20 @@ export default function NodesPage() {
             selectable
             selected={selected}
             onSelectedChange={setSelected}
+            onRowClick={setEditing}
             rowClassName={(n) => (!n.enabled ? 'is-muted' : undefined)}
-            empty={<Empty title={filtered ? '没有符合条件的节点' : '还没有节点'} description={filtered ? undefined : '在旧版后台添加节点后会显示在这里'} icon={<Network size={22} />} />}
+            empty={<Empty title={filtered ? '没有符合条件的节点' : '还没有节点'} description={filtered ? undefined : '点右上角「添加节点」开始'} icon={<Network size={22} />} />}
           />
         </Card>
+      )}
+      {editing && (
+        <NodeForm
+          node={editing === 'new' ? null : editing}
+          nodes={nodes}
+          machines={machines.data ?? []}
+          onClose={() => setEditing(null)}
+          onSaved={() => { setEditing(null); reload(); }}
+        />
       )}
       {binding && (
         <BindMachineModal ids={binding} machines={machines.data ?? []} onClose={() => setBinding(null)} onDone={() => { setBinding(null); setSelected(new Set()); reload(); }} />
